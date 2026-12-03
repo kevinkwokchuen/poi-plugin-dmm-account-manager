@@ -1,7 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
 const ts = require('typescript');
 let remote;
 let config;
@@ -9,17 +8,32 @@ const key = 'poi-plugin-auto-login.';
 const vault = key + 'credentialVault';
 const a = { username: 'dummy@example.invalid', password: 'dummy-legacy-not-a-real-password' };
 const b = { username: 'updated@example.invalid', password: 'dummy-updated-not-a-real-password' };
-function loadStorage() {
+function loadStorage(progress) {
   const source = fs.readFileSync(path.join(__dirname, '../views/credential-storage.es'), 'utf8');
   const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }, fileName: 'storage.ts', reportDiagnostics: true });
   assert.equal(output.diagnostics.filter(d => d.category === ts.DiagnosticCategory.Error).length, 0);
   const mod = { exports: {} };
-  const shim = { safeStorage: remote.safeStorage, require: n => {
+  const api = remote.safeStorage;
+  // Do not create a Node vm context in an Electron renderer. Electron warns
+  // that vm contexts conflict with Blink and can crash on native bindings.
+  // Compile the unchanged local production source into a CommonJS wrapper
+  // in the current renderer context. The only shim is the poi config path.
+  const shim = { safeStorage: {
+    isAsyncEncryptionAvailable() { progress('storage: remote async availability'); return api.isAsyncEncryptionAvailable(); },
+    encryptStringAsync(value) { progress('storage: remote async encryption'); return api.encryptStringAsync(value); },
+    decryptStringAsync(bytes) { progress('storage: remote async decryption'); return api.decryptStringAsync(bytes); }
+  }, require: n => {
     if (n === './lib/config') return config;
-    if (n === 'lodash/invoke') return remote.getGlobal('testInvoke');
+    if (n === 'lodash/invoke') {
+      const invoke = remote.getGlobal('testInvoke');
+      return (object, method, key) => { progress('storage: main config read'); return invoke(object, method, key); };
+    }
     throw Error('Unexpected module');
   }};
-  vm.runInNewContext(output.outputText, { module: mod, exports: mod.exports, require: n => n === '@electron/remote' ? shim : require(n), window: { config }, process, Buffer, setTimeout, clearTimeout });
+  const localRequire = n => n === '@electron/remote' ? shim : require(n);
+  const run = new Function('module', 'exports', 'require', 'window', 'process',
+    'Buffer', 'setTimeout', 'clearTimeout', output.outputText + '\n//# sourceURL=ci-production-storage.cjs');
+  run(mod, mod.exports, localRequire, { config }, process, Buffer, setTimeout, clearTimeout);
   return mod.exports;
 }
 function equal(x,y) { assert.deepEqual(JSON.parse(JSON.stringify(x)), y); }
@@ -33,7 +47,7 @@ exports.run = async (phase, progress = () => {}) => {
     checkpoint('get remote config');
     config = remote.getGlobal('testConfig');
     checkpoint('load production storage');
-    const s = loadStorage();
+    const s = loadStorage(progress);
     checkpoint('get remote safeStorage');
     const api = remote.safeStorage;
     const platform = process.platform;
@@ -56,6 +70,15 @@ exports.run = async (phase, progress = () => {}) => {
       assert.equal(await api.isAsyncEncryptionAvailable(), true);
       checkpoint('legacy synchronous encrypted vault');
       const ciphertext = api.encryptString(JSON.stringify({version:1,credentials:a}));
+      checkpoint('direct renderer legacy async decryption');
+      const old = await api.decryptStringAsync(ciphertext);
+      equal(JSON.parse(old.result), {version:1,credentials:a});
+      assert.equal(typeof old.shouldReEncrypt, 'boolean');
+      checkpoint('direct renderer async encryption');
+      const fresh = await api.encryptStringAsync('poi-ci-renderer-dummy');
+      assert.ok(Buffer.isBuffer(fresh));
+      checkpoint('direct renderer async decryption');
+      assert.equal((await api.decryptStringAsync(fresh)).result, 'poi-ci-renderer-dummy');
       checkpoint('store legacy ciphertext through remote config');
       config.set(vault, 'safeStorage:v1:'+ciphertext.toString('base64'));
       checkpoint('read legacy ciphertext through production storage');
