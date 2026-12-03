@@ -5,7 +5,8 @@
   "scripts": {
     "unit": "node unit.cjs",
     "native:write": "electron native-main.cjs write",
-    "native:read": "electron native-main.cjs read"
+    "native:read": "electron native-main.cjs read",
+    "native:probe": "electron native-main.cjs probe"
   },
   "devDependencies": {
     "@electron/remote": "2.1.3",

@@ -1,1 +1,16 @@
-<!doctype html><html><head><meta charset="utf-8"><title>Local storage test</title></head><body>Local test harness</body></html>
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Local storage test</title></head>
+<body>Local test harness<script>
+// Renderer initiates async work and reports via IPC instead of holding an
+// executeJavaScript promise open across synchronous @electron/remote calls.
+const { ipcRenderer } = require('electron');
+const progress = message => ipcRenderer.send('ci-progress', message);
+const phase = new URL(location.href).searchParams.get('phase');
+progress('entry started');
+Promise.resolve().then(() => {
+  progress('loading renderer test module');
+  return require('./native-renderer.cjs').run(phase, progress);
+}).then(outcome => ipcRenderer.send('ci-result', outcome), error => {
+  ipcRenderer.send('ci-result', { ok: false, phase, step: 'renderer bootstrap', code: error.name });
+});
+</script></body></html>
