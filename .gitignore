@@ -1,0 +1,8 @@
+node_modules/
+.ci-state/
+*.tgz
+*.zip
+config.cson
+config.json
+*.log
+.env

@@ -1,0 +1,58 @@
+{
+  "name": "poi-plugin-auto-login",
+  "version": "1.7.4",
+  "description": "A poi plugin for filling DMM login credentials using OS-backed encrypted storage. Manual submission required.",
+  "main": "index.es",
+  "scripts": {
+    "lint": "eslint .",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zqigolden/poi-plugin-auto-login.git"
+  },
+  "keywords": [
+    "poi-plugin",
+    "kancolle",
+    "auto-login",
+    "credentials"
+  ],
+  "author": {
+    "name": "Qi Zhu",
+    "url": "https://github.com/zqigolden"
+  },
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/zqigolden/poi-plugin-auto-login/issues"
+  },
+  "homepage": "https://github.com/zqigolden/poi-plugin-auto-login#readme",
+  "dependencies": {},
+  "peerDependencies": {
+    "react": ">=16.14.0",
+    "react-dom": ">=16.14.0",
+    "react-bootstrap": ">=0.32.4",
+    "react-i18next": ">=11.15.3"
+  },
+  "poiPlugin": {
+    "title": "Auto Login",
+    "description": "Auto login for DMM",
+    "icon": "fa/sign-in",
+    "priority": 100,
+    "i18nDir": "./i18n",
+    "apiVer": {
+      "6.99.99": "1.0.0",
+      "7.0.0": "1.7.0",
+      "7.99.99": "1.7.4"
+    },
+    "windowMode": false,
+    "realClose": true,
+    "link": "https://github.com/zqigolden/poi-plugin-auto-login"
+  },
+  "engines": {
+    "node": ">=12.0.0",
+    "npm": ">=6.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

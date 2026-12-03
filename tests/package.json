@@ -1,0 +1,15 @@
+{
+  "name": "poi-auto-login-storage-tests",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "unit": "node unit.cjs",
+    "native:write": "electron native-main.cjs write",
+    "native:read": "electron native-main.cjs read"
+  },
+  "devDependencies": {
+    "@electron/remote": "2.1.3",
+    "electron": "44.0.0",
+    "typescript": "5.8.3"
+  }
+}

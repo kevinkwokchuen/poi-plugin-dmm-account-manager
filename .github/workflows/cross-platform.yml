@@ -1,0 +1,42 @@
+name: Cross-platform credential storage
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  storage:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install isolated test dependencies
+        run: npm install --prefix tests --no-audit --no-fund
+      - name: Simulated storage and lifecycle tests
+        run: npm --prefix tests run unit
+      - name: Install Linux display dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgtk-3-0t64 libnss3 libasound2t64
+      - name: Native Electron write - Windows and macOS
+        if: runner.os != 'Linux'
+        run: npm --prefix tests run native:write
+      - name: Native Electron restart - Windows and macOS
+        if: runner.os != 'Linux'
+        run: npm --prefix tests run native:read
+      - name: Native Electron tests - Linux fail-closed policy
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a npm --prefix tests run native:write
+          xvfb-run -a npm --prefix tests run native:read
