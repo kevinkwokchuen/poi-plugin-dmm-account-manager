@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "unit": "node unit.cjs",
+    "unit": "node unit.cjs && node vault-r3.cjs",
     "native:write": "electron native-main.cjs write",
     "native:read": "electron native-main.cjs read",
     "native:probe": "electron native-main.cjs probe"

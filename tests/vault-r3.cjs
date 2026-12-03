@@ -1,0 +1,42 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { createRequire } = require('node:module')
+const dir = path.join(__dirname, '../views')
+const local = createRequire(path.join(dir, 'entry.cjs'))
+const source = fs.readFileSync(path.join(dir, 'credential-storage.es'), 'utf8')
+const names = Array.from(source.matchAll(/export (?:function|const) (\w+)/g), m => m[1])
+const load = new Function('require','__dirname','process',source.replaceAll('export ', '') + '\nreturn {' + names.join(',') + '}')
+const values = new Map()
+const config = { get:k=>values.get(k), set:(k,v)=>values.set(k,v), delete:k=>values.delete(k) }
+const api = { isAsyncEncryptionAvailable:async()=>true, encryptStringAsync:async s=>Buffer.from(s), decryptStringAsync:async b=>({result:b.toString(),shouldReEncrypt:false}) }
+const remote = { safeStorage:api, require:n=>n==='./lib/config'?config:n==='lodash/invoke'?((o,m,k)=>o[m](k)):local(n) }
+const instance = () => load(n=>n==='@electron/remote'?remote:local(n),dir,{platform:'win32'})
+async function run() {
+  const a = { username:'first', password:'dummy' }, b = { username:'second', password:'dummy2' }
+  const key = 'poi-plugin-auto-login.credentialVault'
+  values.set(key,'safeStorage:v1:'+Buffer.from(JSON.stringify({version:1,credentials:a})).toString('base64'))
+  const s = instance()
+  assert.deepEqual(await s.readCredentials(),a)
+  const migrated = values.get(key)
+  assert.ok(migrated.startsWith('safeStorage:v1:'))
+  assert.equal(JSON.parse(Buffer.from(migrated.slice('safeStorage:v1:'.length),'base64')).version,2)
+  const id = await s.addAccount(b)
+  await s.activateAccount(id)
+  await s.editAccount(id,a)
+  assert.deepEqual(await instance().readCredentials(),a)
+  await s.deleteAccount(id)
+  assert.deepEqual(await s.readCredentials(),{username:'',password:''})
+  const results = await Promise.allSettled([s.addAccount(a),instance().addAccount(b)])
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1)
+  assert.equal(results.find(r=>r.status==='rejected').reason.storageCode,'CONFIG_CHANGED')
+  const before = values.get(key)
+  s.beginSessionMode()
+  const temporary = await s.addAccount(b)
+  assert.deepEqual(await s.readCredentials(),b)
+  await s.deleteAccount(temporary)
+  s.endSessionMode()
+  assert.equal(values.get(key),before)
+  console.log('PASS migration, account changes, independent writers and session isolation')
+}
+run().catch(error=>{console.error(error);process.exitCode=1})

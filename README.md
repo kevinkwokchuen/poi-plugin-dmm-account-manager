@@ -35,3 +35,7 @@ A plugin for [poi](https://github.com/poooi/poi) that automatically fills DMM lo
 ## License
 
 MIT
+
+### Stage 3A R3 development candidate
+
+The encrypted record now supports multiple account profiles internally (V2); the settings UI continues to edit the active profile. Back up the pre-migration configuration before first launch. See `STAGE-3A-R3.md` for the migration, rollback and validation notes. Linux persistent credential storage is still disabled by policy. This is an unreleased candidate.

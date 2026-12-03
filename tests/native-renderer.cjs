@@ -20,10 +20,11 @@ function loadStorage(progress) {
       const invoke = remote.getGlobal('testInvoke');
       return (object, method, key) => { progress('storage: main config read'); return invoke(object, method, key); };
     }
+    if (n === require('path').join(__dirname, '../views/vault-writer.cjs')) return remote.require(n);
     throw Error('Unexpected module');
   }};
-  const localRequire = n => n === '@electron/remote' ? shim : require(n);
-  return createStorage(localRequire, { config });
+  const localRequire = n => n === '@electron/remote' ? shim : n === './account-vault.cjs' ? require('../views/account-vault.cjs') : require(n);
+  return createStorage(localRequire, { config }, require('path').join(__dirname, '../views'));
 }
 function equal(x,y) { assert.deepEqual(JSON.parse(JSON.stringify(x)), y); }
 async function reject(p,code) { await assert.rejects(p,e=>e.storageCode===code); }
@@ -78,16 +79,31 @@ exports.run = async (phase, progress = () => {}) => {
       equal(await s.readCredentials(), b);
       const stored = config.get(vault);
       assert.ok(stored.startsWith('safeStorage:v1:'));
+      const record = JSON.parse((await api.decryptStringAsync(Buffer.from(stored.slice('safeStorage:v1:'.length),'base64'))).result);
+      assert.equal(record.version, 2);
+      assert.equal(record.accounts.length, 1);
+      assert.equal(record.accounts[0].label, 'Default Account');
       assert.ok(!stored.includes(b.username) && !stored.includes(b.password));
       assert.equal(config.get(key+'username'), undefined);
       assert.equal(config.get(key+'password'), undefined);
+      checkpoint('native multi-account selection and deletion');
+      const secondary = await s.addAccount({...a, label:'Secondary'});
+      const primary = record.activeAccountId;
+      await s.setActiveAccount(secondary); equal(await s.readCredentials(),a);
+      await s.deleteAccount(secondary); equal(await s.readCredentials(),{username:'',password:''});
+      await s.setActiveAccount(primary); equal(await s.readCredentials(),b);
+      const finalStored = config.get(vault);
       checkpoint('memory-only override preserves native encrypted vault');
       s.beginSessionMode(); await s.saveCredentials(a); equal(await s.readCredentials(),a);
-      assert.equal(config.get(vault),stored); s.endSessionMode(); equal(await s.readCredentials(),b);
+      assert.equal(config.get(vault),finalStored); s.endSessionMode(); equal(await s.readCredentials(),b);
     } else {
       checkpoint('decrypt updated native ciphertext after process restart');
       equal(await s.readCredentials(),b);
       assert.equal(s.isSessionMode(),false);
+      const listed = await s.listAccounts();
+      assert.equal(listed.length,1);
+      assert.equal(listed[0].active,true);
+      assert.equal(listed[0].label,'Default Account');
     }
     return {ok:true, platform, phase, nativeEncryption:'PASS'};
   } catch (error) { return {ok:false, phase, platform:process.platform, step, code:error.storageCode || error.name}; }

@@ -11,18 +11,6 @@ The isolated test directory installs Electron 44.0.0, @electron/remote 2.1.3 and
 
 Local simulated tests (Node 22): `npm install --prefix tests --no-audit --no-fund` followed by `npm --prefix tests run unit`. Native tests: `npm --prefix tests run native:write` then `npm --prefix tests run native:read`; Linux requires a display or xvfb. No actual poi instance is touched.
 
-## CI revision 2 (diagnostic patch)
+## Stage 3A R3 reviewed candidate
 
-Only the test harness and workflow changed; the plugin runtime is byte-for-byte unchanged. The renderer now sends progress/results by IPC, and failures report the last checkpoint. The workflow sets up a temporary unlocked Keychain on GitHub-hosted macOS runners and removes it after the job. It disables Chromium sandboxing **only** for the isolated Linux test using local HTML and dummy credentials, not for the installed plugin. Do not run this macOS workflow on self-hosted machines without adapting the Keychain setup and restoring the original search list/default; hosted runners are discarded after each job.
-
-If a Windows/macOS renderer test fails, a separate direct main-process probe runs on that runner to distinguish native encryption failures from renderer/remote failures. A successful probe does not turn a failed renderer test into a passing job. GPU acceleration is disabled only in the test harness. The 90-second watchdog reports the last checkpoint; the workflow step timeout handles cases where even the main process cannot execute the watchdog. No timeouts or failures are silently ignored.
-
-For an existing repository, overwrite the corresponding files from the CI patch ZIP, preserving `.git`, then stage the updated paths, commit and push. No plugin reinstallation is needed. If a job fails, share the `[native:write]`, `[native:read]`, or `[native:probe]` checkpoint lines and the failing step's final error. Do not share any real config or credentials.
-
-## CI revision 3 (renderer context fix)
-
-The second hosted run passed Linux and both Windows/macOS direct main-process probes, but the latter two crashed at the production storage read. Electron does not support Node VM contexts in its renderer. The native harness now runs the transpiled production storage source in the existing renderer context with a CommonJS wrapper, retaining real Remote calls and the simulated poi configuration. It adds direct renderer Remote round trips before exercising production storage and emits sanitized per-operation checkpoints. The ordinary Node simulated tests may continue to use VM contexts. No plugin runtime, platform policy, workflow trigger, or assertions were relaxed. Apply the patch over CI revision 2, commit the two changed files, and push. Hosted retesting is required.
-
-## CI fix 3 — native loader compilation
-
-The previous loader passed `Buffer` as a wrapper parameter, conflicting with the production module's `const { Buffer } = require('buffer')`. All three runners consequently failed before entering storage operations. Compile the unchanged production module in the main process and load the generated CommonJS factory using normal `require` in the renderer. The factory accepts only the require and window shims. The generated file lives under ignored `.ci-state/`, not in the plugin package. A new unit test compiles, loads and exercises the exact factory before native tests run. Native assertions and workflow remain unchanged; the earlier renderer crash is not yet proven resolved.
+The working CI startup, temporary Keychain, test-only Linux sandbox flag and CommonJS loader are retained. `npm --prefix tests run unit` also runs `vault-r3.cjs`. Native Windows/macOS checks now include V1-to-V2 migration and multi-account selection/deletion before restart. These changes require a new hosted run; prior R2 results do not certify R3. See `STAGE-3A-R3.md` for backup and rollback instructions. Do not commit configuration files or credential backups.

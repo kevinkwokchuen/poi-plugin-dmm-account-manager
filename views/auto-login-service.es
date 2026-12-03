@@ -1,4 +1,4 @@
-import { readCredentials, storageErrorCode, isAutofillEnabled } from './credential-storage'
+import { getActiveAccount, isCredentialSnapshotCurrent, storageErrorCode, isAutofillEnabled } from './credential-storage'
 const ORIGIN = 'https://accounts.dmm.com'
 const LOGIN_PATH = '/service/login/password'
 const AUTH_PATH = LOGIN_PATH + '/authenticate'
@@ -133,7 +133,7 @@ class AutoLoginService {
       if (!webview.isLoading()) {
         let credentials
         try {
-          credentials = await readCredentials(active)
+          credentials = await getActiveAccount(active)
         } catch (error) {
           if (!active()) return
           console.warn('[auto-login] Secure credential storage unavailable; autofill blocked [' + storageErrorCode(error) + ']')
@@ -143,7 +143,7 @@ class AutoLoginService {
         // Decryption can finish after a navigation, disable, or replacement.
         // Revalidate before handing any credentials to the webview.
         if (!active() || !webview.isConnected || !isAutofillEnabled() || !isLoginURL(webview.getURL())) return
-        if (webview.isLoading()) throw new Error('Page loading')
+        if (webview.isLoading() || !isCredentialSnapshotCurrent(credentials.token)) throw new Error('Page or account changed')
         const { username, password } = credentials
         if (typeof username !== 'string' || !username ||
             typeof password !== 'string' || !password) return
