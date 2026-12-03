@@ -25,6 +25,21 @@ function harness(initial={},platform='win32'){
 async function rejected(p,code){await assert.rejects(p,e=>e.storageCode===code)}
 async function test(name,fn){await fn();console.log('PASS '+name)}
 async function run(){
+ await test('native CommonJS loader compiles and runs the production module',async()=>{
+   const os=require('node:os'), path=require('node:path');
+   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'poi-native-loader-'));
+   try {
+     const file=require('./compile-storage.cjs').compileStorage(dir);
+     const createStorage=require(file);
+     const storage=createStorage(n=>{if(n==='buffer')return require(n);throw Error('Unexpected require')},{config:{}});
+     assert.equal(typeof storage.readCredentials,'function');
+     assert.equal(typeof storage.saveCredentials,'function');
+     storage.beginSessionMode();
+     await storage.saveCredentials(a);equal(await storage.readCredentials(),a);
+     storage.endSessionMode();assert.equal(storage.isSessionMode(),false);
+     delete require.cache[file];
+   } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+ });
  await test('read legacy R3 vault without rewriting',async()=>{const h=harness({[vault]:pack(a)});equal(await h.readCredentials(),a);assert.equal(h.main[vault],pack(a))});
  await test('plaintext migration with stale renderer',async()=>{const h=harness({[key+'username']:a.username,[key+'password']:a.password});equal(await h.readCredentials(),a);assert.equal(h.main[key+'username'],undefined);assert.equal(h.main[key+'password'],undefined);assert.equal(h.renderer[vault],undefined);equal(await h.readCredentials(),a)});
  await test('save and immediate read with stale renderer',async()=>{const h=harness({[vault]:pack(a)});await h.saveCredentials(b);equal(await h.readCredentials(),b);assert.equal(h.renderer[vault],pack(a))});

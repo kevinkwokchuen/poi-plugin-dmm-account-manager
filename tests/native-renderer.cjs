@@ -1,7 +1,4 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const ts = require('typescript');
 let remote;
 let config;
 const key = 'poi-plugin-auto-login.';
@@ -9,15 +6,10 @@ const vault = key + 'credentialVault';
 const a = { username: 'dummy@example.invalid', password: 'dummy-legacy-not-a-real-password' };
 const b = { username: 'updated@example.invalid', password: 'dummy-updated-not-a-real-password' };
 function loadStorage(progress) {
-  const source = fs.readFileSync(path.join(__dirname, '../views/credential-storage.es'), 'utf8');
-  const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }, fileName: 'storage.ts', reportDiagnostics: true });
-  assert.equal(output.diagnostics.filter(d => d.category === ts.DiagnosticCategory.Error).length, 0);
-  const mod = { exports: {} };
+  const createStorage = require('./.ci-state/compiled-storage.cjs');
   const api = remote.safeStorage;
-  // Do not create a Node vm context in an Electron renderer. Electron warns
-  // that vm contexts conflict with Blink and can crash on native bindings.
-  // Compile the unchanged local production source into a CommonJS wrapper
-  // in the current renderer context. The only shim is the poi config path.
+  // The main process compiled the unchanged production module to an ordinary
+  // CommonJS file. No VM or dynamic evaluation is needed in the renderer.
   const shim = { safeStorage: {
     isAsyncEncryptionAvailable() { progress('storage: remote async availability'); return api.isAsyncEncryptionAvailable(); },
     encryptStringAsync(value) { progress('storage: remote async encryption'); return api.encryptStringAsync(value); },
@@ -31,10 +23,7 @@ function loadStorage(progress) {
     throw Error('Unexpected module');
   }};
   const localRequire = n => n === '@electron/remote' ? shim : require(n);
-  const run = new Function('module', 'exports', 'require', 'window', 'process',
-    'Buffer', 'setTimeout', 'clearTimeout', output.outputText + '\n//# sourceURL=ci-production-storage.cjs');
-  run(mod, mod.exports, localRequire, { config }, process, Buffer, setTimeout, clearTimeout);
-  return mod.exports;
+  return createStorage(localRequire, { config });
 }
 function equal(x,y) { assert.deepEqual(JSON.parse(JSON.stringify(x)), y); }
 async function reject(p,code) { await assert.rejects(p,e=>e.storageCode===code); }
@@ -47,7 +36,7 @@ exports.run = async (phase, progress = () => {}) => {
     checkpoint('get remote config');
     config = remote.getGlobal('testConfig');
     checkpoint('load production storage');
-    const s = loadStorage(progress);
+    const s = loadStorage(checkpoint);
     checkpoint('get remote safeStorage');
     const api = remote.safeStorage;
     const platform = process.platform;

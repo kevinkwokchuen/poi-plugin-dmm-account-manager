@@ -56,6 +56,9 @@ app.whenReady().then(async () => {
   if (phase === 'probe' && process.platform !== 'linux') return directProbe();
   if (!['write', 'read'].includes(phase)) throw Error('Unknown test phase');
   if (phase === 'write') { store = {}; flush(); }
+  progress('compile production storage in main process');
+  const compiled = require('./compile-storage.cjs').compileStorage(root);
+  assert.equal(typeof require(compiled), 'function');
   progress('creating local test window');
   win = new BrowserWindow({ show: false, webPreferences: { nodeIntegration: true, contextIsolation: false, sandbox: false, backgroundThrottling: false } });
   const wc = win.webContents;
