@@ -16,7 +16,7 @@ function compileStorage(directory) {
   // injection to model poi's config and remote interfaces.
   const wrapper = [
     "'use strict';",
-    'module.exports = function createStorage(require, window) {',
+    'module.exports = function createStorage(require, window, __dirname) {',
     "  'use strict';",
     '  const module = { exports: {} };',
     '  const exports = module.exports;',

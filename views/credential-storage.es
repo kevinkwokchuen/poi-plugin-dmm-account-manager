@@ -1,5 +1,6 @@
 // Only encrypted data is persisted by this module. Legacy plaintext is read
 // solely for migration, never as a fallback for autofill.
+const accounts = require('./account-vault.cjs')
 const { Buffer } = require('buffer')
 
 export const PLUGIN_KEY = 'poi-plugin-auto-login'
@@ -13,7 +14,7 @@ const ERROR_CODES = new Set([
   'DECRYPT_FAILED', 'RECORD_INVALID', 'ENCRYPT_FAILED', 'VERIFY_FAILED',
   'CONFIG_READ_FAILED', 'CONFIG_WRITE_FAILED', 'CONFIG_VERIFY_FAILED',
   'LEGACY_CLEANUP_FAILED', 'INVALID_CREDENTIALS', 'API_UNAVAILABLE',
-  'CONFIG_CHANGED', 'OPERATION_CANCELLED', 'TEMPORARY_UNAVAILABLE', 'STORAGE_TIMEOUT', 'ROTATION_REQUIRED'
+  'CONFIG_CHANGED', 'NO_ACTIVE_ACCOUNT', 'OPERATION_CANCELLED', 'TEMPORARY_UNAVAILABLE', 'STORAGE_TIMEOUT', 'ROTATION_REQUIRED'
 ])
 
 function fail(code) {
@@ -112,43 +113,57 @@ function validCredentials(value) {
 }
 
 async function decode(value, api) {
-  if (typeof value !== 'string' || !value.startsWith(PREFIX)) fail('VAULT_FORMAT')
-  const encoded = value.slice(PREFIX.length)
+  const prefix = typeof value === 'string' && [PREFIX, 'safeStorage:v2:'].find(p => value.startsWith(p))
+  if (!prefix) fail('VAULT_FORMAT')
+  const encoded = value.slice(prefix.length)
   const bytes = Buffer.from(encoded, 'base64')
   if (!bytes.length || bytes.toString('base64') !== encoded) fail('VAULT_FORMAT')
   const decrypted = await checkedAsync('DECRYPT_FAILED', () => api.decryptStringAsync(bytes))
   if (!decrypted || typeof decrypted.result !== 'string' || typeof decrypted.shouldReEncrypt !== 'boolean') fail('DECRYPT_FAILED')
   const data = checked('RECORD_INVALID', () => JSON.parse(decrypted.result))
-  if (!data || data.version !== 1 || !validCredentials(data.credentials)) fail('RECORD_INVALID')
-  return { credentials: { username: data.credentials.username, password: data.credentials.password }, shouldReEncrypt: decrypted.shouldReEncrypt }
+  if (data && data.version === 1 && prefix === PREFIX) {
+    if (!validCredentials(data.credentials)) fail('RECORD_INVALID')
+    const vault = accounts.emptyVault()
+    if (data.credentials.username || data.credentials.password) accounts.add(vault, data.credentials)
+    return { vault, rewrite: true }
+  }
+  if (!data || data.version !== 2 || !Array.isArray(data.accounts)) fail('RECORD_INVALID')
+  const ids = new Set()
+  let rewrite = decrypted.shouldReEncrypt || prefix !== PREFIX
+  for (const entry of data.accounts) {
+    if (!validCredentials(entry) || typeof entry.id !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(entry.id) ||
+        ids.has(entry.id)) fail('RECORD_INVALID')
+    // Compatibility with the preliminary R3 candidate only.
+    if (entry.label === undefined && prefix !== PREFIX) {
+      entry.label = accounts.DEFAULT_LABEL
+      rewrite = true
+    }
+    if (typeof entry.label !== 'string' || !entry.label.trim()) fail('RECORD_INVALID')
+    ids.add(entry.id)
+  }
+  if (data.activeAccountId !== null && !ids.has(data.activeAccountId)) fail('RECORD_INVALID')
+  return { vault: data, rewrite }
 }
 
-async function persist(credentials, api, expected, active) {
-  if (!validCredentials(credentials)) fail('INVALID_CREDENTIALS')
-  const data = JSON.stringify({ version: 1, credentials: { username: credentials.username, password: credentials.password } })
+function commit(expected, replacement) {
+  const remote = require('@electron/remote')
+  const writer = remote.require(require('path').join(__dirname, 'vault-writer.cjs'))
+  const error = writer.commit(remote.require('./lib/config'), expected, replacement)
+  if (error) fail(error)
+}
+
+async function persist(vault, api, expected, active) {
+  const data = JSON.stringify(vault)
   const encrypted = await checkedAsync('ENCRYPT_FAILED', () => api.encryptStringAsync(data))
   if (!Buffer.isBuffer(encrypted) || !encrypted.length) fail('ENCRYPT_FAILED')
   const value = PREFIX + encrypted.toString('base64')
   const check = await decode(value, api)
-  if (check.shouldReEncrypt) fail('ROTATION_REQUIRED')
-  if (check.credentials.username !== credentials.username || check.credentials.password !== credentials.password) fail('VERIFY_FAILED')
-  // Do not commit if the caller was cancelled or the source changed while
-  // awaiting encryption. This is a best-effort cross-renderer conflict check.
+  if (check.rewrite) fail('ROTATION_REQUIRED')
+  if (JSON.stringify(check.vault) !== data) fail('VERIFY_FAILED')
   ensureActive(active)
-  if (configGet(VAULT_KEY) !== expected.vault ||
-      configGet(USER_KEY) !== expected.username ||
-      configGet(PASS_KEY) !== expected.password) fail('CONFIG_CHANGED')
-  // No writes until the candidate ciphertext has passed verification.
-  checked('CONFIG_WRITE_FAILED', () => window.config.set(VAULT_KEY, value))
-  if (configGet(VAULT_KEY) !== value) fail('CONFIG_VERIFY_FAILED')
+  commit(expected, value)
   return value
-}
-
-function clearLegacy() {
-  for (const key of [USER_KEY, PASS_KEY]) {
-    if (configGet(key) !== undefined) checked('LEGACY_CLEANUP_FAILED', () => window.config.delete(key))
-    if (configGet(key) !== undefined) fail('LEGACY_CLEANUP_FAILED')
-  }
 }
 
 function snapshot() {
@@ -167,70 +182,139 @@ async function readInternal(api, active) {
     const decoded = await retryTemporary(() => decode(expected.vault, api), active)
     ensureActive(active)
     ensureUnchanged(expected)
-    if (decoded.shouldReEncrypt) {
-      // Only replace the original after a verified encryption using the current key.
-      // If rotation fails, block this read and retain the old record when possible.
-      const written = await persist(decoded.credentials, api, expected, active)
-      if (configGet(VAULT_KEY) !== written || configGet(USER_KEY) !== expected.username || configGet(PASS_KEY) !== expected.password) fail('CONFIG_CHANGED')
-    }
-    clearLegacy()
-    return decoded.credentials
+    let written = expected.vault
+    if (decoded.rewrite) written = await persist(decoded.vault, api, expected, active)
+    else if (expected.username !== undefined || expected.password !== undefined) commit(expected, null)
+    return { vault: decoded.vault, expected: { vault: written } }
   }
-  if (expected.username === undefined && expected.password === undefined) return { username: '', password: '' }
-  const credentials = { username: expected.username === undefined ? '' : expected.username, password: expected.password === undefined ? '' : expected.password }
-  if (!validCredentials(credentials)) fail('INVALID_CREDENTIALS')
-  const written = await persist(credentials, api, expected, active)
-  // The commit has completed; remove the migrated plaintext only if the
-  // source still matches. A later read can retry interrupted cleanup.
-  if (configGet(VAULT_KEY) !== written || configGet(USER_KEY) !== expected.username || configGet(PASS_KEY) !== expected.password) fail('CONFIG_CHANGED')
-  clearLegacy()
-  return credentials
+  const vault = accounts.emptyVault()
+  if (expected.username !== undefined || expected.password !== undefined) {
+    const credentials = { username: expected.username ?? '', password: expected.password ?? '' }
+    if (!validCredentials(credentials)) fail('INVALID_CREDENTIALS')
+    if (credentials.username || credentials.password) accounts.add(vault, credentials)
+    const written = await persist(vault, api, expected, active)
+    return { vault, expected: { vault: written } }
+  }
+  return { vault, expected }
 }
 
 // Session mode is deliberately renderer-local, never persisted or automatically
 // activated. It shadows the disk vault until explicitly exited or plugin unload.
 let sessionMode = false
-let sessionCredentials = null
+let sessionVault = accounts.emptyVault()
 let modeGeneration = 0
+let sessionRevision = 0
+const draftTokens = new WeakMap()
 export function isSessionMode() { return sessionMode }
 export function beginSessionMode() {
   modeGeneration++
+  sessionRevision++
+  selectedAccountId = null
   sessionMode = true
-  sessionCredentials = null
+  sessionVault = accounts.emptyVault()
 }
 export function endSessionMode() {
   modeGeneration++
+  sessionRevision++
+  selectedAccountId = null
   sessionMode = false
-  sessionCredentials = null
+  sessionVault = accounts.emptyVault()
 }
 function guard(active) {
   const generation = modeGeneration
   return () => active() && modeGeneration === generation
 }
 
-export function readCredentials(active = () => true) {
+// A token identifies the exact stored record and storage mode used for a draft
+// or an autofill read. Tokens expose neither ciphertext nor credentials.
+function tokenFor(expected) {
+  const token = {}
+  draftTokens.set(token, { mode: modeGeneration, session: sessionMode,
+    revision: sessionRevision, expected })
+  return token
+}
+export function isCredentialSnapshotCurrent(token) {
+  const state = draftTokens.get(token)
+  if (!state || state.mode !== modeGeneration || state.session !== sessionMode) return false
+  if (sessionMode) return state.revision === sessionRevision
+  const now = snapshot()
+  return now.vault === state.expected.vault && now.username === state.expected.username && now.password === state.expected.password
+}
+function read(operation, active = () => true) {
   const current = guard(active)
   return enqueue(async () => {
     ensureActive(current)
-    if (sessionMode) return sessionCredentials ? { ...sessionCredentials } : { username: '', password: '' }
+    if (sessionMode) return operation(sessionVault, tokenFor(null))
     const api = await retryTemporary(storage, current)
-    return readInternal(api, current)
+    const { vault, expected } = await readInternal(api, current)
+    ensureActive(current)
+    ensureUnchanged(expected)
+    return operation(vault, tokenFor(expected))
+  })
+}
+export function readCredentials(active = () => true) {
+  return read(vault => accounts.activeCredentials(vault), active)
+}
+export function readCredentialDraft(active = () => true) {
+  return read((vault, token) => ({ ...accounts.activeCredentials(vault), token }), active)
+}
+export const getActiveAccount = readCredentialDraft
+export const listAccounts = (active = () => true) => read(vault => accounts.list(vault), active)
+export const getAccount = (id, active = () => true) => read((vault, token) => ({ ...accounts.account(vault, id), token }), active)
+
+function change(operation, active, token) {
+  const current = guard(active)
+  return enqueue(async () => {
+    ensureActive(current)
+    if (token !== undefined && !isCredentialSnapshotCurrent(token)) fail('CONFIG_CHANGED')
+    if (sessionMode) {
+      const result = operation(sessionVault)
+      sessionRevision++
+      return { result, token: tokenFor(null) }
+    }
+    const api = await retryTemporary(storage, current)
+    const { vault, expected } = await readInternal(api, current)
+    ensureActive(current)
+    // Migration or rotation may itself change ciphertext; a stale draft must
+    // be reloaded rather than overwriting a newer account selection or edit.
+    if (token !== undefined && !isCredentialSnapshotCurrent(token)) fail('CONFIG_CHANGED')
+    const result = operation(vault)
+    const written = await persist(vault, api, expected, current)
+    ensureActive(current)
+    return { result, token: tokenFor({ vault: written }) }
   })
 }
 
-export function saveCredentials(credentials, active = () => true) {
-  const draft = { username: credentials.username, password: credentials.password }
-  const current = guard(active)
-  return enqueue(async () => {
-    ensureActive(current)
+export async function saveCredentials(credentials, active = () => true, token) {
+  const draft = { ...credentials }
+  const result = await change(vault => {
     if (!validCredentials(draft)) fail('INVALID_CREDENTIALS')
-    if (sessionMode) {
-      sessionCredentials = draft
-      return
-    }
-    const api = await retryTemporary(storage, current)
-    await readInternal(api, current)
-    ensureActive(current)
-    await persist(draft, api, snapshot(), current)
-  })
+    if (vault.activeAccountId === null) {
+      if (vault.accounts.length) fail('NO_ACTIVE_ACCOUNT')
+      if (draft.username || draft.password) accounts.add(vault, draft)
+    } else accounts.edit(vault, vault.activeAccountId, draft)
+  }, active, token)
+  return result.token
 }
+
+export const addAccount = async (credentials, active = () => true) => {
+  const draft = { ...credentials }
+  return (await change(v => accounts.add(v, draft), active)).result
+}
+export const editAccount = async (id, credentials, active = () => true, token) => {
+  const draft = { ...credentials }
+  return (await change(v => accounts.edit(v, id, draft), active, token)).result
+}
+export const deleteAccount = async (id, active = () => true) => (await change(v => accounts.remove(v, id), active)).result
+export const activateAccount = async (id, active = () => true) => (await change(v => accounts.activate(v, id), active)).result
+export const setActiveAccount = activateAccount
+export const updateAccount = editAccount
+export const clearActiveAccount = (active = () => true) => activateAccount(null, active)
+
+// Selection is UI state. Login identity is set only by a caller that has
+// observed a successful login; filling a form does not establish identity.
+let selectedAccountId = null
+let loggedInAccountId = null
+export function selectAccount(id) { selectedAccountId = id }
+export function recordLoggedInAccount(id) { loggedInAccountId = id }
+export function getRuntimeAccountState() { return { selectedAccountId, loggedInAccountId } }

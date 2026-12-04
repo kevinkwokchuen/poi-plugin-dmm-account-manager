@@ -3,7 +3,7 @@ import { FormGroup, FormControl, ControlLabel, Button, Alert } from 'react-boots
 import { useTranslation, withTranslation } from 'react-i18next'
 import AutoLoginService from './views/auto-login-service'
 
-import { PLUGIN_KEY, readCredentials, saveCredentials, storageErrorCode, isAutofillEnabled, isSessionMode, beginSessionMode, endSessionMode } from './views/credential-storage'
+import { PLUGIN_KEY, readCredentials, readCredentialDraft, saveCredentials, storageErrorCode, isAutofillEnabled, isSessionMode, beginSessionMode, endSessionMode } from './views/credential-storage'
 
 // Simple class-based plugin UI component
 class SettingsPanel extends React.Component {
@@ -11,6 +11,7 @@ class SettingsPanel extends React.Component {
     super(props)
     this.mounted = false
     this.loaded = false
+    this.draftToken = undefined
     this.operation = null
     this.state = {
       username: '', password: '',
@@ -48,8 +49,9 @@ class SettingsPanel extends React.Component {
     const { username, password } = this.state
     this.setState({ busy: true, showPassword: false })
     try {
-      await saveCredentials({ username, password }, active)
+      const nextToken = await saveCredentials({ username, password }, active, this.draftToken)
       if (!active()) return
+      this.draftToken = nextToken
       this.setState({ dirty: false, saved: true, saveError: null, showPassword: false })
       console.log(this.state.sessionMode ? '[auto-login] Session credentials set' : '[auto-login] Secure credentials saved')
     } catch (error) {
@@ -72,8 +74,9 @@ class SettingsPanel extends React.Component {
     const active = () => this.mounted && this.operation === token
     this.setState({ busy: true, showPassword: false })
     try {
-      const credentials = await readCredentials(active)
+      const { token, ...credentials } = await readCredentialDraft(active)
       if (!active()) return
+      this.draftToken = token
       this.loaded = true
       this.setState({ ...credentials, sessionMode: isSessionMode(), storageError: null, saveError: null,
         dirty: false, saved: false, showPassword: false })
@@ -97,8 +100,9 @@ class SettingsPanel extends React.Component {
     service.cancelFill()
     beginSessionMode()
     this.loaded = true
-    this.setState({ sessionMode: true, storageError: null, saveError: null,
-      dirty: true, saved: false, showPassword: false })
+    this.draftToken = undefined
+    this.setState({ sessionMode: true, username: '', password: '', storageError: null, saveError: null,
+      dirty: false, saved: false, showPassword: false }, this.reloadCredentials)
   }
 
   leaveSessionMode = () => {
@@ -106,6 +110,7 @@ class SettingsPanel extends React.Component {
     service.cancelFill()
     endSessionMode()
     this.loaded = false
+    this.draftToken = undefined
     this.setState({ sessionMode: false, username: '', password: '', dirty: false,
       saved: false, showPassword: false, storageError: null, saveError: null }, this.reloadCredentials)
   }

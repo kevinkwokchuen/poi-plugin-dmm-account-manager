@@ -6,3 +6,6 @@ config.cson
 config.json
 *.log
 .env
+
+config*.cson
+*backup*.json
