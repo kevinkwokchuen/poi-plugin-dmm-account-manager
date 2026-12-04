@@ -341,7 +341,7 @@ async function run(){
  await test('panel always masks holder even on reveal; explicit conversion opens username-only draft and cancel remasks',async()=>{
    const h=harness({[vault]:pack(a)});await h.saveInferredLogin(b.username);const {panel}=ui(h);panel.componentDidMount();await tick();await panel.toggleUsernames();assert.ok(!JSON.stringify(panel.render()).includes(b.username));await panel.startConversion();assert.equal(panel.state.draft.username,b.username);assert.equal(panel.state.draft.password,'');panel.cancelEdit();assert.ok(!JSON.stringify(panel.render()).includes(b.username));await panel.startConversion();panel.changeDraft('label')({target:{value:'Converted'}});panel.changeDraft('password')({target:{value:b.password}});await panel.save();assert.equal(panel.state.lastLogin.accountId,panel.state.selected);assert.equal(panel.state.lastLogin.maskedUsername,undefined);panel.componentWillUnmount();
  });
- const {LoginObserver,guestScript,gamePage}=require('../views/login-observer.cjs');
+ const {LoginObserver,guestScript,gamePage,dmmPage,servicePage,signedInScript}=require('../views/login-observer.cjs');
  const loginURL='https://accounts.dmm.com/service/login/password', authURL=loginURL+'/authenticate',gameURL='https://play.games.dmm.com/game/kancolle';
  function observerGuest(address=loginURL){
    const handlers=new Map();let options, reads=0;const form={action:authURL,method:'post',addEventListener(type,fn,o){options=o;handlers.set(type,fn);o.signal.addEventListener('abort',()=>handlers.delete(type))}};
@@ -356,27 +356,77 @@ async function run(){
  await test('guest rejects submitter override and revalidates form on submission; cleanup resolves without username',async()=>{
    const g=observerGuest();const promise=g.execute(guestScript('cleanup'));g.submit(true,{submitter:{hasAttribute:k=>k==='formaction',formAction:'https://example.invalid/'}});g.form.method='get';g.submit();assert.equal(g.reads(),0);g.execute('globalThis.cleanup()');assert.equal(await promise,null);assert.equal(g.handlers.size,0);
  });
- function observerHarness({address=loginURL,save}={}){
-   const g=observerGuest(address), events=new Map(), writes=[];let currentURL=address;const view={isConnected:true,getURL:()=>currentURL,isLoading:()=>false,addEventListener:(e,f)=>events.set(e,f),removeEventListener:(e,f)=>{assert.equal(events.get(e),f);events.delete(e)}};
-   const wc={executeJavaScriptInIsolatedWorld:(_world,[script])=>Promise.resolve(g.execute(script.code))};
-   const observer=new LoginObserver({save:save|| (async (username,active)=>{assert.equal(active(),true);writes.push(username)}),resolveContents:()=>wc,document:{querySelector:()=>view,documentElement:{}},MutationObserver:class{observe(){}disconnect(){}}});
-   observer.start();return {observer,g,events,writes,depart:(url=authURL)=>events.get('did-start-navigation')?.({isMainFrame:true,isInPlace:false,url}),finish:(url)=>{currentURL=url;events.get('did-finish-load')?.({})},navigate:(url)=>{currentURL=url;events.get('dom-ready')?.({})}};
+ const settled=()=>new Promise(r=>setTimeout(r,40));
+ const regionURL="https://special.dmm.com/not-available-in-your-region/", homeURL="https://www.dmm.com/", booksURL="https://book.dmm.com/", tokyoURL="https://play.games.dmm.com/game/tokyo_md_692438", artemisURL="https://artemis.games.dmm.com/member/pc/init-game-frame/tokyo_md_692438";
+ const signedIn={signedIn:true,signedOut:false}, signedOut={signedIn:false,signedOut:true}, unknown={signedIn:false,signedOut:false};
+ function observerHarness({address=loginURL,save,probe=()=>unknown,settleMs=5}={}){
+   const g=observerGuest(address), events=new Map(), writes=[], traces=[], probes=[];let currentURL=address;const view={isConnected:true,getURL:()=>currentURL,isLoading:()=>false,addEventListener:(e,f)=>events.set(e,f),removeEventListener:(e,f)=>{assert.equal(events.get(e),f);events.delete(e)}};
+   const wc={executeJavaScriptInIsolatedWorld:(_world,[script])=>{if(script.code.includes("const logoutLabel =")){probes.push(currentURL);return Promise.resolve(probe(currentURL))}return Promise.resolve(g.execute(script.code))}};
+   const observer=new LoginObserver({settleMs,trace:code=>traces.push(code),save:save|| (async (username,active)=>{assert.equal(active(),true);writes.push(username)}),resolveContents:()=>wc,document:{querySelector:()=>view,documentElement:{}},MutationObserver:class{observe(){}disconnect(){}}});
+   observer.start();return {observer,g,events,writes,traces,probes,redirect:(url)=>events.get("did-redirect-navigation")?.({isMainFrame:true,isInPlace:false,url}),depart:(url=authURL)=>events.get('did-start-navigation')?.({isMainFrame:true,isInPlace:false,url}),finish:(url)=>{currentURL=url;events.get('did-finish-load')?.({})},navigate:(url)=>{currentURL=url;events.get('dom-ready')?.({})}};
  }
  await test('observer promotes only after trusted submission plus recognized game load, including result arriving after navigation',async()=>{
-   const x=observerHarness();x.g.submit();x.depart();x.finish(gameURL);await tick();assert.deepEqual(x.writes,[b.username]);x.observer.destroy();assert.equal(x.events.size,0);
-   const y=observerHarness();y.g.submit();await tick();assert.deepEqual(y.writes,[]);y.depart();y.finish(gameURL);await tick();assert.deepEqual(y.writes,[b.username]);y.observer.destroy();
+   const x=observerHarness();x.g.submit();x.depart();x.finish(gameURL);await settled();assert.deepEqual(x.writes,[b.username]);x.observer.destroy();assert.equal(x.events.size,0);
+   const y=observerHarness();y.g.submit();await tick();assert.deepEqual(y.writes,[]);y.depart();y.finish(gameURL);await settled();assert.deepEqual(y.writes,[b.username]);y.observer.destroy();
  });
  await test('failed or unrelated login navigation cannot promote candidate; game reload alone never captures',async()=>{
-   for(const address of [loginURL,authURL,'https://special.dmm.com/not-available-in-your-region/','https://example.invalid/','https://play.games.dmm.com/game/other']){
-     const x=observerHarness();x.g.submit();await tick();x.depart();x.finish(address);x.depart(gameURL);x.finish(gameURL);await tick();assert.deepEqual(x.writes,[]);x.observer.destroy();
+   for(const address of [loginURL,authURL,'https://example.invalid/']){
+     const x=observerHarness();x.g.submit();await tick();x.depart();x.finish(address);x.depart(gameURL);x.finish(gameURL);await settled();assert.deepEqual(x.writes,[]);x.observer.destroy();
    }
-   const y=observerHarness({address:gameURL});assert.equal(y.g.handlers.size,0);y.depart(gameURL);y.finish(gameURL);await tick();assert.deepEqual(y.writes,[]);y.observer.destroy();assert.equal(gamePage('https://play.games.dmm.com.evil.invalid/game/kancolle'),false);
+   const y=observerHarness({address:gameURL});assert.equal(y.g.handlers.size,0);y.depart(gameURL);y.finish(gameURL);await settled();assert.deepEqual(y.writes,[]);y.observer.destroy();assert.equal(gamePage('https://play.games.dmm.com.evil.invalid/game/kancolle'),false);
  });
  await test('observer reset and unload cancel pending inference and remove listeners',async()=>{
-   const x=observerHarness();x.g.submit();x.depart();x.observer.reset();x.finish(gameURL);await tick();assert.deepEqual(x.writes,[]);x.observer.destroy();assert.equal(x.events.size,0);
-   const gate=deferred();let activeCheck;const y=observerHarness({save:async(_username,active)=>{activeCheck=active;await gate.promise;assert.equal(active(),false)}});y.g.submit();y.depart();y.finish(gameURL);await tick();assert.equal(activeCheck(),true);y.observer.destroy();gate.resolve();await tick();assert.equal(activeCheck(),false);
+   const x=observerHarness();x.g.submit();x.depart();x.observer.reset();x.finish(gameURL);await settled();assert.deepEqual(x.writes,[]);x.observer.destroy();assert.equal(x.events.size,0);
+   const gate=deferred();let activeCheck;const y=observerHarness({save:async(_username,active)=>{activeCheck=active;await gate.promise;assert.equal(active(),false)}});y.g.submit();y.depart();y.finish(gameURL);await settled();assert.equal(activeCheck(),true);y.observer.destroy();gate.resolve();await tick();assert.equal(activeCheck(),false);
  });
 
+ await test('general game destinations and strict HTTPS DMM boundaries',async()=>{
+   for(const address of [gameURL,tokyoURL,artemisURL,gameURL+'/'])assert.equal(gamePage(address),true);
+   for(const address of ['https://play.games.dmm.com/game/','https://play.games.dmm.com/game/x/y','https://play.games.dmm.com/game/%2f','http://play.games.dmm.com/game/x','https://play.games.dmm.com:444/game/x','https://user@play.games.dmm.com/game/x','https://exampledmm.com/game/x','https://dmm.com.example.com/game/x'])assert.equal(gamePage(address),false);
+   for(const address of [homeURL,booksURL,'https://dlsoft.dmm.com/','https://dmm.com/'])assert.equal(servicePage(address),true);
+   for(const address of [regionURL,loginURL,authURL,'https://exampledmm.com/','https://dmm.com.evil.invalid/','http://book.dmm.com/','https://book.dmm.com:444/'])assert.equal(servicePage(address),false);
+ });
+ await test('actual DOM probe returns only booleans and rejects mixed controls, external logout links and changed location',async()=>{
+   const el=(text,href=null,aria=null)=>({textContent:text,href,getAttribute:k=>k==='aria-label'?aria:null});
+   const probe=(elements,address=booksURL,expected=booksURL)=>JSON.parse(JSON.stringify(vm.runInNewContext(signedInScript(expected),{location:new URL(address),document:{querySelectorAll:()=>elements},URL})));
+   equal(probe([el('ログアウト','https://www.dmm.com/my/-/login/logout/')]),signedIn);
+   equal(probe([el('','https://www.dmm.com/my/-/login/logout/','Sign out')]),signedIn);
+   equal(probe([el('ログイン')]),signedOut);
+   equal(probe([el('ログイン'),el('ログアウト','https://www.dmm.com/my/-/login/logout/')]),unknown);
+   equal(probe([el('ログアウト','https://dmm.com.evil.invalid/logout/')]),unknown);
+   equal(probe([el('ログアウト','http://www.dmm.com/logout/')]),unknown);
+   equal(probe([el('ログアウト','https://www.dmm.com/logout/')],homeURL),null);
+ });
+ await test('homepage and other DMM service login use passive signed-in DOM evidence',async()=>{
+   for(const address of [homeURL,booksURL,'https://dlsoft.dmm.com/']){
+     const x=observerHarness({probe:()=>signedIn});x.g.submit();x.depart();x.finish(address);await settled();assert.deepEqual(x.writes,[b.username]);assert.deepEqual(x.probes,[address]);assert.ok(x.traces.includes('DOM_SIGNED_IN'));assert.ok(x.traces.includes('LOGIN_INFERRED'));x.observer.destroy();
+   }
+ });
+ await test('region lock alone never confirms; same candidate survives redirect to generic game',async()=>{
+   const x=observerHarness();x.g.submit();x.depart();x.redirect(regionURL);x.finish(regionURL);await settled();assert.deepEqual(x.writes,[]);assert.deepEqual(x.probes,[]);x.depart(tokyoURL);x.events.get('did-fail-load')({isMainFrame:true,errorCode:-3,validatedURL:regionURL});x.finish(tokyoURL);await settled();assert.deepEqual(x.writes,[b.username]);assert.ok(x.traces.includes('REGION_LOCK_DETECTED'));assert.deepEqual(x.probes,[]);x.observer.destroy();
+   const y=observerHarness();y.g.submit();y.depart();y.finish(artemisURL);await settled();assert.deepEqual(y.writes,[b.username]);y.observer.destroy();
+ });
+ await test('region lock followed by login return or unrelated redirect discards candidate',async()=>{
+   for(const address of [loginURL,'https://example.invalid/']){const x=observerHarness();x.g.submit();x.depart();x.redirect(regionURL);x.finish(regionURL);x.depart(address);x.finish(address);x.depart(gameURL);x.finish(gameURL);await settled();assert.deepEqual(x.writes,[]);x.observer.destroy()}
+ });
+ await test('signed-out DOM rejects candidate; inconclusive page does not confirm',async()=>{
+   const x=observerHarness({probe:()=>signedOut});x.g.submit();x.depart();x.finish(homeURL);await settled();assert.ok(x.traces.includes('SIGNED_OUT_DOM'));x.depart(gameURL);x.finish(gameURL);await settled();assert.deepEqual(x.writes,[]);x.observer.destroy();
+   const y=observerHarness();y.g.submit();y.depart();y.finish(booksURL);await settled();assert.deepEqual(y.writes,[]);assert.ok(y.observer.run);y.depart(gameURL);y.finish(gameURL);await settled();assert.deepEqual(y.writes,[b.username]);y.observer.destroy();
+ });
+ await test('settling cancels game confirmation on redirect back to login',async()=>{
+   const x=observerHarness();x.g.submit();x.depart();x.finish(tokyoURL);await tick();x.redirect(loginURL);x.finish(loginURL);await settled();assert.deepEqual(x.writes,[]);x.observer.destroy();
+ });
+ await test('late DOM result cannot confirm stale candidate after navigation',async()=>{
+   const gate=deferred(), x=observerHarness({probe:()=>gate.promise});x.g.submit();x.depart();x.finish(homeURL);await settled();assert.deepEqual(x.probes,[homeURL]);x.depart('https://example.invalid/');x.finish('https://example.invalid/');gate.resolve(signedIn);await settled();assert.deepEqual(x.writes,[]);x.observer.destroy();
+ });
+ await test('DOM checks are bounded and require observed submission; late DOM can resolve',async()=>{
+   const x=observerHarness({probe:()=>signedIn});x.depart();x.finish(homeURL);await settled();assert.deepEqual(x.probes,[]);assert.deepEqual(x.writes,[]);x.observer.destroy();
+   let calls=0;const y=observerHarness({probe:()=>++calls===2?signedIn:unknown});y.g.submit();y.depart();y.finish(booksURL);await new Promise(r=>setTimeout(r,450));assert.equal(calls,2);assert.deepEqual(y.writes,[b.username]);y.observer.destroy();
+   const z=observerHarness();z.g.submit();z.depart();z.finish(homeURL);await new Promise(r=>setTimeout(r,2450));assert.equal(z.probes.length,4);z.finish(homeURL);await settled();assert.equal(z.probes.length,4);assert.deepEqual(z.writes,[]);assert.ok(z.traces.includes('LOGIN_NOT_CONFIRMED'));z.observer.destroy();
+ });
+ await test('empty account list produces masked holder after homepage submission and diagnostic codes contain no credentials',async()=>{
+   const h=harness();const x=observerHarness({probe:()=>signedIn,save:h.saveInferredLogin});x.g.submit();x.depart();x.finish(homeURL);await settled();const list=await h.readAccountList(() => true, true);assert.equal(list.accounts.length,0);assert.ok(list.lastLogin.maskedUsername);assert.ok(!JSON.stringify(list).includes(b.username));assert.ok(!JSON.stringify(x.traces).includes(b.username));assert.ok(x.traces.includes('LOGIN_INFERRED'));x.observer.destroy();
+ });
  await test('independent add reconciles a matching holder and invalid observation cannot persist',async()=>{
    const h=harness();await h.saveInferredLogin(b.username);const before=h.main[vault];assert.throws(()=>h.saveInferredLogin('bad\nusername'),e=>e.storageCode==='INVALID_CREDENTIALS');assert.equal(h.main[vault],before);const id=await h.addAccount({...b,label:'Added normally'});equal((await h.readAccountList()).lastLogin,{accountId:id});
  });

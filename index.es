@@ -28,7 +28,8 @@ export const pluginDidLoad = () => {
     document, MutationObserver,
     save: saveInferredLogin,
     resolveContents: view => require('@electron/remote').webContents.fromId(view.getWebContentsId()),
-    warn: () => console.warn('[auto-login] Unable to persist inferred login history')
+    warn: () => console.warn('[auto-login] Unable to persist inferred login history'),
+    trace: code => console.debug('[auto-login] Login observer: ' + code)
   })
   unsubscribeMode = subscribeStorageMode(() => { instance.cancelFill(); instance.clearLastFilled(); instance.restoreLastFilled(); instance.refreshReadiness(); instance.loginObserver.reset() })
   unsubscribeAccounts = subscribeAccountChanges(() => instance.publishLastFilled())
