@@ -205,6 +205,18 @@ let sessionVault = accounts.emptyVault()
 let modeGeneration = 0
 let sessionRevision = 0
 const draftTokens = new WeakMap()
+const modeListeners = new Set()
+// Panels in poi's main-renderer portals share the same session mode. Invalidate
+// open drafts on mode changes and unload, not just on the next attempted save.
+export function subscribeStorageMode(listener) {
+  modeListeners.add(listener)
+  return () => modeListeners.delete(listener)
+}
+function notifyStorageMode() {
+  for (const listener of [...modeListeners]) {
+    try { listener() } catch (_) { /* UI failure must not prevent storage invalidation */ }
+  }
+}
 export function isSessionMode() { return sessionMode }
 export function beginSessionMode() {
   modeGeneration++
@@ -212,6 +224,7 @@ export function beginSessionMode() {
   selectedAccountId = null
   sessionMode = true
   sessionVault = accounts.emptyVault()
+  notifyStorageMode()
 }
 export function endSessionMode() {
   modeGeneration++
@@ -219,6 +232,7 @@ export function endSessionMode() {
   selectedAccountId = null
   sessionMode = false
   sessionVault = accounts.emptyVault()
+  notifyStorageMode()
 }
 function guard(active) {
   const generation = modeGeneration
@@ -260,6 +274,8 @@ export function readCredentialDraft(active = () => true) {
 }
 export const getActiveAccount = readCredentialDraft
 export const listAccounts = (active = () => true) => read(vault => accounts.list(vault), active)
+// Account management actions can validate the exact list the user reviewed.
+export const readAccountList = (active = () => true) => read((vault, token) => ({ accounts: accounts.list(vault), token }), active)
 export const getAccount = (id, active = () => true) => read((vault, token) => ({ ...accounts.account(vault, id), token }), active)
 
 function change(operation, active, token) {
@@ -305,11 +321,11 @@ export const editAccount = async (id, credentials, active = () => true, token) =
   const draft = { ...credentials }
   return (await change(v => accounts.edit(v, id, draft), active, token)).result
 }
-export const deleteAccount = async (id, active = () => true) => (await change(v => accounts.remove(v, id), active)).result
-export const activateAccount = async (id, active = () => true) => (await change(v => accounts.activate(v, id), active)).result
+export const deleteAccount = async (id, active = () => true, token) => (await change(v => accounts.remove(v, id), active, token)).result
+export const activateAccount = async (id, active = () => true, token) => (await change(v => accounts.activate(v, id), active, token)).result
 export const setActiveAccount = activateAccount
 export const updateAccount = editAccount
-export const clearActiveAccount = (active = () => true) => activateAccount(null, active)
+export const clearActiveAccount = (active = () => true, token) => activateAccount(null, active, token)
 
 // Selection is UI state. Login identity is set only by a caller that has
 // observed a successful login; filling a form does not establish identity.

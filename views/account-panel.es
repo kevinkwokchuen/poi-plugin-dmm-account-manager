@@ -1,0 +1,302 @@
+import React from 'react'
+import { Button, Callout, FormGroup, InputGroup, Switch, Tag, Divider } from '@blueprintjs/core'
+import { PLUGIN_KEY, readAccountList, getAccount, addAccount, editAccount,
+  deleteAccount, setActiveAccount, selectAccount, isAutofillEnabled, storageErrorCode,
+  isSessionMode, beginSessionMode, endSessionMode, subscribeStorageMode } from './credential-storage'
+
+const emptyDraft = () => ({ label: '', username: '', password: '' })
+const wrap = { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }
+
+// No webview access, no guest UI, and no session navigation in this component.
+export default class AccountPanel extends React.Component {
+  constructor(props) {
+    super(props)
+    this.mounted = false
+    this.operation = null
+    this.listToken = undefined
+    this.editToken = undefined
+    this.state = { accounts: [], selected: null, editor: null, draft: emptyDraft(),
+      showPassword: false, dirty: false, confirm: null, busy: true,
+      loaded: false, error: null, notice: null, sessionMode: isSessionMode(), enabled: false }
+  }
+
+  componentDidMount() {
+    this.mounted = true
+    this.syncEnabled()
+    window.config.addListener('config.set', this.onConfig)
+    this.unsubscribeMode = subscribeStorageMode(this.onModeChanged)
+    this.reload()
+  }
+
+  componentWillUnmount() {
+    this.mounted = false
+    this.operation = null
+    this.listToken = this.editToken = undefined
+    window.config.removeListener('config.set', this.onConfig)
+    if (this.unsubscribeMode) this.unsubscribeMode()
+    this.unsubscribeMode = null
+    this.state.draft = emptyDraft()
+  }
+
+  onConfig = path => {
+    if (path === `${PLUGIN_KEY}.enabled` || path === PLUGIN_KEY) this.syncEnabled()
+  }
+
+  onModeChanged = () => {
+    if (!this.mounted) return
+    this.operation = null
+    this.listToken = this.editToken = undefined
+    this.setState({ busy: false, loaded: false, accounts: [], selected: null,
+      editor: null, draft: emptyDraft(), dirty: false, showPassword: false,
+      confirm: null, error: null, notice: null, sessionMode: isSessionMode() }, () => {
+      if (this.props.getService()) this.reload()
+    })
+  }
+
+  syncEnabled = () => {
+    if (!this.mounted) return
+    try { this.setState({ enabled: isAutofillEnabled() }) }
+    catch (_) { this.setState({ enabled: false }) }
+  }
+
+  run = async work => {
+    if (!this.mounted || this.operation) return
+    const token = {}
+    const lifecycle = this.props.getLifecycle()
+    const mode = isSessionMode()
+    this.operation = token
+    const active = () => this.mounted && this.operation === token &&
+      this.props.getLifecycle() === lifecycle && isSessionMode() === mode
+    this.setState({ busy: true, error: null, notice: null, showPassword: false })
+    try { await work(active) }
+    catch (error) {
+      if (active()) this.setState({ error: storageErrorCode(error), showPassword: false })
+    } finally {
+      if (this.mounted && this.operation === token) {
+        const stillCurrent = active()
+        this.operation = null
+        if (stillCurrent) this.setState({ busy: false })
+        else this.setState({ busy: false, loaded: false, accounts: [], selected: null, editor: null,
+          draft: emptyDraft(), dirty: false, confirm: null, showPassword: false, sessionMode: isSessionMode() })
+      }
+    }
+  }
+
+  refreshList = async (active, preferred = this.state.selected, chooseDefault = false) => {
+    const result = await readAccountList(active)
+    if (!active()) return
+    this.listToken = result.token
+    const accounts = result.accounts
+    const selected = accounts.some(a => a.id === preferred) ? preferred :
+      chooseDefault ? (accounts.find(a => a.active) || accounts[0])?.id || null : null
+    selectAccount(selected)
+    this.setState({ accounts, selected, loaded: true, sessionMode: isSessionMode() })
+  }
+
+  reload = () => {
+    if (this.state.editor || this.state.confirm) return
+    return this.run(async active => {
+      try { await this.refreshList(active, this.state.selected, !this.state.loaded) }
+      catch (e) {
+        if (active()) {
+          this.listToken = undefined
+          selectAccount(null)
+          this.setState({ loaded: false, accounts: [], selected: null })
+        }
+        throw e
+      }
+    })
+  }
+
+  choose = id => {
+    if (this.operation || this.state.editor || this.state.confirm || !this.state.loaded ||
+        !this.state.accounts.some(a => a.id === id)) return
+    selectAccount(id)
+    this.setState({ selected: id, error: null, notice: null })
+  }
+
+  canManage = () => this.mounted && !this.operation && !this.state.busy && this.state.loaded &&
+    !this.state.editor && !this.state.confirm && this.state.sessionMode === isSessionMode()
+
+  startAdd = () => {
+    if (!this.canManage()) return
+    this.editToken = undefined
+    this.setState({ editor: { kind: 'add' }, draft: emptyDraft(), dirty: false, error: null, notice: null })
+  }
+
+  startEdit = () => {
+    if (!this.canManage() || !this.state.selected) return
+    const id = this.state.selected
+    return this.run(async active => {
+      const account = await getAccount(id, active)
+      if (!active()) return
+      this.editToken = account.token
+      this.setState({ editor: { kind: 'edit', id },
+        draft: { label: account.label, username: account.username, password: account.password }, dirty: false })
+    })
+  }
+
+  changeDraft = field => event => {
+    if (this.operation || !this.state.editor || this.state.confirm || this.state.sessionMode !== isSessionMode()) return
+    const value = event.target.value
+    this.setState(old => ({ draft: { ...old.draft, [field]: value }, dirty: true, error: null, notice: null }))
+  }
+
+  resetEditor = () => {
+    this.editToken = undefined
+    this.setState({ editor: null, draft: emptyDraft(), dirty: false, showPassword: false, confirm: null, error: null })
+  }
+
+  cancelEdit = () => {
+    if (this.operation || !this.state.editor) return
+    if (this.state.dirty) this.setState({ confirm: { kind: 'discard' }, showPassword: false })
+    else this.resetEditor()
+  }
+
+  validDraft = () => {
+    const { label, username, password } = this.state.draft
+    return !!(label.trim() && username.trim() && password)
+  }
+
+  save = () => {
+    if (!this.state.editor || this.state.confirm || !this.validDraft() || !this.state.dirty ||
+        this.state.sessionMode !== isSessionMode()) return
+    const editor = this.state.editor
+    const draft = { ...this.state.draft, label: this.state.draft.label.trim() }
+    return this.run(async active => {
+      let id = editor.id
+      if (editor.kind === 'add') id = await addAccount(draft, active)
+      else await editAccount(id, draft, active, this.editToken)
+      if (!active()) return
+      // The write has committed. Clear the editor before refreshing so a read
+      // failure cannot invite a duplicate add or repeat a completed mutation.
+      this.resetEditor()
+      this.setState({ loaded: false, accounts: [], selected: null, notice: 'Account saved.' })
+      this.listToken = undefined
+      selectAccount(null)
+      await this.refreshList(active, id)
+    })
+  }
+
+  requestDelete = () => {
+    if (!this.canManage() || !this.state.selected || !this.listToken) return
+    this.setState({ confirm: { kind: 'delete', id: this.state.selected }, error: null, notice: null })
+  }
+
+  activate = () => {
+    if (!this.canManage() || !this.state.selected || !this.listToken) return
+    const account = this.state.accounts.find(a => a.id === this.state.selected)
+    if (!account) return
+    return this.run(async active => {
+      await setActiveAccount(account.active ? null : account.id, active, this.listToken)
+      if (!active()) return
+      this.listToken = undefined
+      this.setState({ loaded: false, accounts: [], notice: 'Active account updated. DMM session unchanged.' })
+      await this.refreshList(active, account.id)
+    })
+  }
+
+  requestMode = () => {
+    if (this.operation || this.state.editor || this.state.confirm || !this.props.getService()) return
+    this.setState({ confirm: { kind: isSessionMode() ? 'end-session' : 'begin-session' }, error: null })
+  }
+
+  confirmAction = () => {
+    if (this.operation || !this.state.confirm) return
+    const confirm = this.state.confirm
+    if (confirm.kind === 'discard') return this.resetEditor()
+    if (confirm.kind === 'delete') {
+      if (!this.listToken || this.state.sessionMode !== isSessionMode()) return
+      this.setState({ confirm: null })
+      return this.run(async active => {
+        await deleteAccount(confirm.id, active, this.listToken)
+        if (!active()) return
+        selectAccount(null)
+        this.listToken = undefined
+        this.setState({ loaded: false, accounts: [], selected: null, notice: 'Account deleted.' })
+        await this.refreshList(active, null)
+      })
+    }
+    const service = this.props.getService()
+    if (!service) return
+    if ((confirm.kind === 'end-session') !== isSessionMode()) return
+    service.cancelFill()
+    if (isSessionMode()) endSessionMode()
+    else beginSessionMode()
+  }
+
+  toggleEnabled = () => {
+    if (this.operation) return
+    try {
+      const enabled = !isAutofillEnabled()
+      window.config.set(`${PLUGIN_KEY}.enabled`, enabled)
+      const service = this.props.getService()
+      if (service) service.setEnabled(enabled)
+      this.setState({ enabled })
+    } catch (error) { this.setState({ error: storageErrorCode(error) }) }
+  }
+
+  render() {
+    const { t } = this.props
+    const { accounts, selected, editor, draft, dirty, showPassword, confirm, busy, loaded,
+      error, notice, sessionMode, enabled } = this.state
+    const account = accounts.find(a => a.id === selected)
+    const active = accounts.find(a => a.active)
+    const locked = busy || !loaded || !!editor || !!confirm
+    const deleting = confirm?.kind === 'delete' && accounts.find(a => a.id === confirm.id)
+    return <div style={{ padding: 10, minWidth: 0, overflowWrap: 'anywhere', paddingBottom: 40 }}>
+      <h4 style={{ margin: '0 0 12px' }}>{t('DMM Account Manager')}</h4>
+      <Switch checked={enabled} disabled={busy} onChange={this.toggleEnabled} label={t('Automatic autofill')} />
+      <div style={{ ...wrap, marginBottom: 10 }}>
+        <Tag minimal intent={sessionMode ? 'warning' : loaded ? 'success' : 'none'}>{t(sessionMode ? 'Session-only storage' : loaded ? 'Encrypted storage' : 'Encrypted storage unavailable')}</Tag>
+        <Button small minimal disabled={busy || !!editor || !!confirm} onClick={this.reload} icon="refresh">{t('Reload accounts')}</Button>
+      </div>
+      {sessionMode && <Callout intent="warning">{t('Session-only mode: credentials are held in memory until plugin unload or poi exit. The existing disk vault is not changed.')}</Callout>}
+      {busy && <Callout>{t('Accessing secure credential storage...')}</Callout>}
+      {error && <Callout intent="danger">{t('Account operation failed.')} ({error}) {editor ? t('Your edits are retained.') : t('Reload accounts before retrying if the vault changed.')}</Callout>}
+      {notice && <Callout intent="success">{t(notice)}</Callout>}
+      <Divider />
+      <div style={{ ...wrap, justifyContent: 'space-between' }}><strong>{t('Accounts')} ({accounts.length})</strong>
+        <Button small icon="add" disabled={locked} onClick={this.startAdd}>{t('Add account')}</Button></div>
+      {loaded && accounts.length === 0 && <p>{t('No saved accounts')}</p>}
+      <div role="group" aria-label={t('Accounts')} style={{ display: 'grid', gap: 6, margin: '8px 0' }}>
+        {accounts.map(item => <Button key={item.id} fill alignText="left" active={item.id === selected} aria-pressed={item.id === selected}
+          disabled={locked} onClick={() => this.choose(item.id)} style={{ height: 'auto', minWidth: 0, whiteSpace: 'normal', padding: 8 }}>
+          <span style={{ display: 'block', textAlign: 'left', minWidth: 0, overflowWrap: 'anywhere' }}>
+            <strong>{item.label}</strong>{' '}{item.active && <Tag minimal intent="success">{t('Active')}</Tag>}
+            {item.id === selected && <Tag minimal>{t('Selected')}</Tag>}
+            <span style={{ display: 'block', opacity: 0.8 }}>{item.maskedUsername || t('Username not set')}</span>
+          </span>
+        </Button>)}
+      </div>
+      {!editor && <div style={wrap}>
+        <Button small disabled={locked || !account} onClick={this.activate}>{t(account?.active ? 'Clear active' : 'Set active')}</Button>
+        <Button small icon="edit" disabled={locked || !account} onClick={this.startEdit}>{t('Edit')}</Button>
+        <Button small icon="trash" intent="danger" disabled={locked || !account} onClick={this.requestDelete}>{t('Delete')}</Button>
+      </div>}
+      {editor && <div style={{ marginTop: 12 }}>
+        <Divider /><h5>{t(editor.kind === 'add' ? 'Add account' : 'Edit account')}</h5>
+        {['label','username','password'].map(field => <FormGroup key={field} label={t(field === 'label' ? 'Account label' : field === 'username' ? 'Username' : 'Password')}>
+          <InputGroup value={draft[field]} disabled={busy || !!confirm} autoComplete="off" spellCheck={false}
+            aria-label={t(field === 'label' ? 'Account label' : field === 'username' ? 'Username' : 'Password')}
+            type={field === 'password' && !showPassword ? 'password' : 'text'} onChange={this.changeDraft(field)}
+            rightElement={field === 'password' ? <Button minimal small disabled={busy || !!confirm} onClick={() => this.setState({ showPassword: !showPassword })}>{t(showPassword ? 'Hide' : 'Show')}</Button> : undefined} />
+        </FormGroup>)}
+        {dirty && <p>{t('Unsaved changes. Autofill uses saved credentials only.')}</p>}
+        <div style={wrap}><Button intent="primary" disabled={busy || !!confirm || !dirty || !this.validDraft()} onClick={this.save}>{t('Save account')}</Button>
+          <Button disabled={busy || !!confirm} onClick={this.cancelEdit}>{t('Cancel')}</Button></div>
+      </div>}
+      {confirm && <Callout intent="warning" style={{ marginTop: 10 }}>
+        {confirm.kind === 'delete' ? <><strong>{t('Delete account?')} {deleting?.label}</strong><p>{t('Your current DMM session will not be affected.')}{deleting?.active && ' ' + t('Automatic autofill will have no active account.')}</p></> :
+          <p>{t(confirm.kind === 'discard' ? 'Discard unsaved changes?' : confirm.kind === 'end-session' ? 'End session mode? All temporary accounts will be discarded.' : 'Enable session-only mode? A separate empty temporary account list will be used.')}</p>}
+        <div style={wrap}><Button small intent="warning" disabled={busy} onClick={this.confirmAction}>{t('Confirm')}</Button><Button small disabled={busy} onClick={() => this.setState({ confirm: null })}>{t('Cancel')}</Button></div>
+      </Callout>}
+      <Divider />
+      <p>{t('Active autofill account')}: <strong>{loaded ? active?.label || t('None') : t('Unknown')}</strong></p>
+      <p>{t('Logged-in account')}: {t('Unknown')}</p>
+      <Button small disabled={busy || !!editor || !!confirm || !this.props.getService()} onClick={this.requestMode}>{t(sessionMode ? 'End session mode and reload vault' : 'Enable session-only mode')}</Button>
+      {!this.props.getService() && <p>{t('Open settings in the main poi window to use session mode.')}</p>}
+      <p style={{ marginTop: 12, opacity: 0.8 }}>{t('Manual login button click is required for security')}</p>
+    </div>
+  }
+}

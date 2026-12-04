@@ -30,8 +30,8 @@
   "peerDependencies": {
     "react": ">=16.14.0",
     "react-dom": ">=16.14.0",
-    "react-bootstrap": ">=0.32.4",
-    "react-i18next": ">=11.15.3"
+    "react-i18next": ">=11.15.3",
+    "@blueprintjs/core": ">=6.0.0 <7"
   },
   "poiPlugin": {
     "title": "Auto Login",
