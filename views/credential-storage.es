@@ -14,7 +14,7 @@ const ERROR_CODES = new Set([
   'DECRYPT_FAILED', 'RECORD_INVALID', 'ENCRYPT_FAILED', 'VERIFY_FAILED',
   'CONFIG_READ_FAILED', 'CONFIG_WRITE_FAILED', 'CONFIG_VERIFY_FAILED',
   'LEGACY_CLEANUP_FAILED', 'INVALID_CREDENTIALS', 'API_UNAVAILABLE',
-  'CONFIG_CHANGED', 'NO_ACTIVE_ACCOUNT', 'OPERATION_CANCELLED', 'TEMPORARY_UNAVAILABLE', 'STORAGE_TIMEOUT', 'ROTATION_REQUIRED'
+  'CONFIG_CHANGED', 'NO_ACTIVE_ACCOUNT', 'OPERATION_CANCELLED', 'TEMPORARY_UNAVAILABLE', 'STORAGE_TIMEOUT', 'ROTATION_REQUIRED', 'LOGIN_HISTORY_CHANGED'
 ])
 
 function fail(code) {
@@ -148,6 +148,15 @@ async function decode(value, api) {
     // An older V2 build may delete an account without clearing this metadata.
     delete data.lastFilledAccountId
     rewrite = true
+  }
+  if (data.lastLogin !== undefined) {
+    const history = data.lastLogin
+    if (!history || typeof history !== 'object' || Object.keys(history).length !== 1 ||
+        !(typeof history.accountId === 'string' || accounts.validObservedUsername(history.username))) fail('RECORD_INVALID')
+    if (history.accountId !== undefined && !ids.has(history.accountId)) {
+      delete data.lastLogin
+      rewrite = true
+    }
   }
   return { vault: data, rewrite }
 }
@@ -291,7 +300,7 @@ export function readCredentialDraft(active = () => true) {
 export const getActiveAccount = (active = () => true) => read((vault, token) => ({ ...accounts.activeCredentials(vault), id: vault.activeAccountId, token }), active)
 export const listAccounts = (active = () => true) => read(vault => accounts.list(vault), active)
 // Account management actions can validate the exact list the user reviewed.
-export const readAccountList = (active = () => true, reveal = false) => read((vault, token) => ({ accounts: accounts.list(vault, reveal === true), token }), active)
+export const readAccountList = (active = () => true, reveal = false) => read((vault, token) => ({ accounts: accounts.list(vault, reveal === true), lastLogin: accounts.loginProjection(vault), token }), active)
 export const getAccount = (id, active = () => true) => read((vault, token) => ({ ...accounts.account(vault, id), token }), active)
 
 function change(operation, active, token) {
@@ -367,6 +376,36 @@ export function saveLastFilledAccount(id, active = () => true) {
     notifyAccountChanges()
     return true
   })
+}
+
+// Inferred login evidence is encrypted in the same V2 record, or in the
+// isolated in-memory session vault. Ordinary list reads never reveal the holder.
+export function saveInferredLogin(username, active = () => true) {
+  if (!accounts.validObservedUsername(username)) fail('INVALID_CREDENTIALS')
+  return change(v => { v.lastLogin = accounts.matchLogin(v, username) }, active)
+}
+export function clearLoginHistory(active = () => true, token) {
+  return change(v => { delete v.lastLogin }, active, token)
+}
+export function readHolderForConversion(active = () => true, listToken) {
+  return read((v, token) => {
+    if (listToken !== undefined && !isCredentialSnapshotCurrent(listToken)) fail('CONFIG_CHANGED')
+    if (!v.lastLogin?.username || v.accounts.some(a => a.username === v.lastLogin.username)) fail('LOGIN_HISTORY_CHANGED')
+    return { username: v.lastLogin.username, token }
+  }, active)
+}
+export function convertLoginHolder(credentials, active = () => true, token) {
+  const draft = { ...credentials }
+  return change(v => {
+    if (!v.lastLogin?.username || draft.username !== v.lastLogin.username ||
+        v.accounts.some(a => a.username === draft.username)) fail('LOGIN_HISTORY_CHANGED')
+    if (!validCredentials(draft) || !draft.password || !draft.label?.trim()) fail('INVALID_CREDENTIALS')
+    const previousActive = v.activeAccountId
+    const id = accounts.add(v, draft)
+    v.activeAccountId = previousActive // Explicit conversion never activates an account.
+    v.lastLogin = { accountId: id }
+    return id
+  }, active, token).then(r => r.result)
 }
 
 // Selection is UI state. Login identity is set only by a caller that has

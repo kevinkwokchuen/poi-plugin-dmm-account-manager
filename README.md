@@ -9,7 +9,8 @@ A plugin for [poi](https://github.com/poooi/poi) that automatically fills DMM lo
 - Partially masks usernames, with an optional temporary Show usernames switch
 - Explicitly fills the selected account on a validated DMM login page, without changing the active account or submitting the form
 - Synchronizes account lists across panels and offers contextual Retry on storage errors
-- Last filled badge records the most recent successful automatic or manual fill in memory, not authenticated identity
+- Last filled badge records the most recent successful automatic or manual fill, persisted in the encrypted vault (or memory in session-only mode), not authenticated identity
+- Last login (inferred) records a username-only observation of a trusted DMM login form submission followed by a recognized KanColle page load. A single unmatched username is retained encrypted and always masked unless explicitly added to the account list. Clear login history removes this evidence, not saved credentials.
 - Shows/hides password only in the account editor
 - Multi-language support (English and Chinese)
 - React-aware form handling to work with modern websites
@@ -27,7 +28,7 @@ A plugin for [poi](https://github.com/poooi/poi) that automatically fills DMM lo
 
 ## Security Considerations
 
-- Stage 3B R3 development build: username and password are stored together in an encrypted, versioned credential record using Electron asynchronous safeStorage. This build targets poi 12.0.1 / Electron 44.
+- Stage 3C R1 development build: username and password are stored together in an encrypted, versioned credential record using Electron asynchronous safeStorage. This build targets poi 12.0.1 / Electron 44.
 - Existing plaintext settings are migrated after an encryption/decryption check. If secure storage fails, the plugin does not use plaintext for autofill; previously saved plaintext may remain until migration succeeds.
 - Existing backups or copies of poi configuration are not encrypted retroactively. The encrypted record may not be recoverable on another machine/account.
 - Encryption at rest does not protect credentials against malicious code running under the same Windows account or within poi.
@@ -46,3 +47,7 @@ MIT
 ### Stage 3B R3 development candidate
 
 Uses the accepted Stage 3A R3 V2 schema and encryption envelope unchanged. See `STAGE-3B-R3.md` for installation, acceptance and rollback. Manual fill and username visibility are available inside the plugin panel only. No webpage UI, navigation or session switching is introduced. The same compact layout is used in normal and detached panels. This is an unreleased candidate; do not publish to npm.
+
+### Stage 3C R1 privacy and inference
+
+Login observation is a default function independent of Autofill. The passive listener runs only on the validated login form in the main game webview, reads the username at submission, and returns it through Electron's isolated-world execution result. It never reads the password value, intercepts authentication traffic, inspects cookies, modifies the form, submits it, or logs the observed username. A candidate is held briefly in memory, and is persisted only after a recognized KanColle navigation. Login identity is inferred, not authenticated or verified. Existing sessions without observed submission, interrupted or rejected login flows, fully loaded intermediate pages, and region-lock pages may not yield an inference. History is not a live session indicator; manual logout is not independently detected. No account switching or logout is implemented. See `STAGE-3C-R1.md` for testing and limitations.

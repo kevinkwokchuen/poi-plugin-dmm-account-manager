@@ -311,5 +311,78 @@ async function run(){
    const x=await manualHarness();const updates=[];x.guest.pass.form={};x.service.subscribeManualReadiness((ready,canCheck)=>updates.push([ready,canCheck]));await tick();assert.deepEqual(updates,[[false,false],[false,true]]);assert.equal(x.controls.reads,0);
    x.guest.pass.form=x.guest.form;await x.service.refreshReadiness();assert.deepEqual(updates.at(-1),[true,true]);x.service.destroy();assert.deepEqual(updates.at(-1),[false,false]);
  });
+ await test('inferred saved account matches exactly and is independent of last fill and Active',async()=>{
+   const h=harness({[vault]:pack(a)});const first=(await h.listAccounts())[0].id;const second=await h.addAccount(b);await h.saveLastFilledAccount(first);await h.saveInferredLogin(b.username);
+   const list=await h.readAccountList();equal(list.lastLogin,{accountId:second});assert.equal(await h.readLastFilledAccount(),first);assert.equal(list.accounts.find(a=>a.active).id,first);equal((await harness({...h.main}).readAccountList()).lastLogin,{accountId:second});
+ });
+ await test('unsaved login history is username-only, masked even on reveal, and survives new storage instance',async()=>{
+   const h=harness({[vault]:pack(a)});await h.saveInferredLogin(b.username);const list=await h.readAccountList(()=>true,true);assert.equal(list.accounts[0].username,a.username);assert.ok(!JSON.stringify(list).includes(b.username));equal(list.lastLogin,{maskedUsername:'n•••@example.invalid',ambiguous:false});
+   const raw=JSON.parse(Buffer.from(h.main[vault].slice('safeStorage:v1:'.length),'base64').subarray(12));equal(raw.lastLogin,{username:b.username});equal((await harness({...h.main}).readAccountList()).lastLogin,list.lastLogin);
+ });
+ await test('holder conversion is explicit, token-guarded and does not activate or store an observed password',async()=>{
+   const h=harness();await h.saveInferredLogin(b.username);const list=await h.readAccountList();const draft=await h.readHolderForConversion(()=>true,list.token);assert.equal(draft.username,b.username);assert.equal(draft.password,undefined);
+   const id=(await h.convertLoginHolder({...b,label:'Converted'},()=>true,draft.token));const updated=await h.readAccountList();equal(updated.lastLogin,{accountId:id});assert.equal(updated.accounts[0].active,false);await rejected(h.readHolderForConversion(),'LOGIN_HISTORY_CHANGED');
+ });
+ await test('stale conversion cannot overwrite a newer holder or associate a different username',async()=>{
+   const h=harness();await h.saveInferredLogin(b.username);const holder=await h.readHolderForConversion();await h.saveInferredLogin(a.username);await rejected(h.convertLoginHolder({...b,label:'Stale'},()=>true,holder.token),'CONFIG_CHANGED');
+   const current=await h.readHolderForConversion();await rejected(h.convertLoginHolder({...b,label:'Wrong'},()=>true,current.token),'LOGIN_HISTORY_CHANGED');assert.equal((await h.listAccounts()).length,0);
+ });
+ await test('duplicate usernames do not select an arbitrary saved profile or allow duplicate conversion',async()=>{
+   const h=harness({[vault]:pack(a)});const first=(await h.listAccounts())[0].id;const duplicate=await h.addAccount({...a,label:'Duplicate'});await h.saveInferredLogin(a.username);const list=await h.readAccountList();assert.equal(list.lastLogin.ambiguous,true);assert.equal(list.lastLogin.accountId,undefined);await rejected(h.readHolderForConversion(),'LOGIN_HISTORY_CHANGED');await h.deleteAccount(duplicate);equal((await h.readAccountList()).lastLogin,{accountId:first});
+ });
+ await test('new login replaces holder, clear preserves credentials and deleting or changing associated username clears history',async()=>{
+   const h=harness({[vault]:pack(a)});const first=(await h.listAccounts())[0].id;await h.saveInferredLogin(b.username);await h.saveInferredLogin(a.username);equal((await h.readAccountList()).lastLogin,{accountId:first});await h.clearLoginHistory();assert.equal((await h.readAccountList()).lastLogin,null);equal(await h.readCredentials(),a);
+   await h.saveInferredLogin(a.username);await h.editAccount(first,{...b,label:'Edited'});assert.equal((await h.readAccountList()).lastLogin,null);await h.saveInferredLogin(b.username);await h.deleteAccount(first);assert.equal((await h.readAccountList()).lastLogin,null);
+ });
+ await test('login history respects session mode, encryption failure and cancellation',async()=>{
+   const h=harness({[vault]:pack(a)});await h.saveInferredLogin(b.username);const original=h.main[vault];h.beginSessionMode();assert.equal((await h.readAccountList()).lastLogin,null);await h.saveInferredLogin(a.username);assert.equal(h.main[vault],original);h.endSessionMode();assert.equal(h.main[vault],original);
+   h.controls.failEncrypt=true;await rejected(h.saveInferredLogin(a.username),'ENCRYPT_FAILED');assert.equal(h.main[vault],original);h.controls.failEncrypt=false;await rejected(h.saveInferredLogin(a.username,()=>false),'OPERATION_CANCELLED');assert.equal(h.main[vault],original);
+ });
+ await test('panel always masks holder even on reveal; explicit conversion opens username-only draft and cancel remasks',async()=>{
+   const h=harness({[vault]:pack(a)});await h.saveInferredLogin(b.username);const {panel}=ui(h);panel.componentDidMount();await tick();await panel.toggleUsernames();assert.ok(!JSON.stringify(panel.render()).includes(b.username));await panel.startConversion();assert.equal(panel.state.draft.username,b.username);assert.equal(panel.state.draft.password,'');panel.cancelEdit();assert.ok(!JSON.stringify(panel.render()).includes(b.username));await panel.startConversion();panel.changeDraft('label')({target:{value:'Converted'}});panel.changeDraft('password')({target:{value:b.password}});await panel.save();assert.equal(panel.state.lastLogin.accountId,panel.state.selected);assert.equal(panel.state.lastLogin.maskedUsername,undefined);panel.componentWillUnmount();
+ });
+ const {LoginObserver,guestScript,gamePage}=require('../views/login-observer.cjs');
+ const loginURL='https://accounts.dmm.com/service/login/password', authURL=loginURL+'/authenticate',gameURL='https://play.games.dmm.com/game/kancolle';
+ function observerGuest(address=loginURL){
+   const handlers=new Map();let options, reads=0;const form={action:authURL,method:'post',addEventListener(type,fn,o){options=o;handlers.set(type,fn);o.signal.addEventListener('abort',()=>handlers.delete(type))}};
+   const login={form,get value(){reads++;return b.username}};const pass={form,get value(){throw Error('password read forbidden')}};
+   const location=new URL(address);const document={querySelector:s=>s.startsWith('input#login_id')?login:s.startsWith('input#password')?pass:null};const context=vm.createContext({location,document,URL,AbortController,Date});
+   return {form,login,pass,handlers,reads:()=>reads,options:()=>options,execute:s=>vm.runInContext(s,context),submit:(trusted=true,extra={})=>handlers.get('submit')?.({target:form,isTrusted:trusted,submitter:null,...extra})};
+ }
+ await test('guest observer validates exact form, reads only username on trusted submission, passive and one-shot',async()=>{
+   const g=observerGuest();const result=g.execute(guestScript('test-key'));assert.equal(g.reads(),0);assert.equal(g.options().passive,true);g.submit(false);assert.equal(g.reads(),0);g.submit(true);const observed=await result;assert.equal(observed.username,b.username);assert.equal(observed.key,'test-key');assert.equal(g.reads(),1);assert.equal(g.handlers.size,0);assert.equal(observed.password,undefined);
+   const bad=observerGuest();bad.form.action='https://example.invalid/auth';assert.equal(bad.execute(guestScript('other')),null);assert.equal(bad.reads(),0);assert.equal(observerGuest('https://example.invalid/').execute(guestScript('off')),null);
+ });
+ await test('guest rejects submitter override and revalidates form on submission; cleanup resolves without username',async()=>{
+   const g=observerGuest();const promise=g.execute(guestScript('cleanup'));g.submit(true,{submitter:{hasAttribute:k=>k==='formaction',formAction:'https://example.invalid/'}});g.form.method='get';g.submit();assert.equal(g.reads(),0);g.execute('globalThis.cleanup()');assert.equal(await promise,null);assert.equal(g.handlers.size,0);
+ });
+ function observerHarness({address=loginURL,save}={}){
+   const g=observerGuest(address), events=new Map(), writes=[];let currentURL=address;const view={isConnected:true,getURL:()=>currentURL,isLoading:()=>false,addEventListener:(e,f)=>events.set(e,f),removeEventListener:(e,f)=>{assert.equal(events.get(e),f);events.delete(e)}};
+   const wc={executeJavaScriptInIsolatedWorld:(_world,[script])=>Promise.resolve(g.execute(script.code))};
+   const observer=new LoginObserver({save:save|| (async (username,active)=>{assert.equal(active(),true);writes.push(username)}),resolveContents:()=>wc,document:{querySelector:()=>view,documentElement:{}},MutationObserver:class{observe(){}disconnect(){}}});
+   observer.start();return {observer,g,events,writes,depart:(url=authURL)=>events.get('did-start-navigation')?.({isMainFrame:true,isInPlace:false,url}),finish:(url)=>{currentURL=url;events.get('did-finish-load')?.({})},navigate:(url)=>{currentURL=url;events.get('dom-ready')?.({})}};
+ }
+ await test('observer promotes only after trusted submission plus recognized game load, including result arriving after navigation',async()=>{
+   const x=observerHarness();x.g.submit();x.depart();x.finish(gameURL);await tick();assert.deepEqual(x.writes,[b.username]);x.observer.destroy();assert.equal(x.events.size,0);
+   const y=observerHarness();y.g.submit();await tick();assert.deepEqual(y.writes,[]);y.depart();y.finish(gameURL);await tick();assert.deepEqual(y.writes,[b.username]);y.observer.destroy();
+ });
+ await test('failed or unrelated login navigation cannot promote candidate; game reload alone never captures',async()=>{
+   for(const address of [loginURL,authURL,'https://special.dmm.com/not-available-in-your-region/','https://example.invalid/','https://play.games.dmm.com/game/other']){
+     const x=observerHarness();x.g.submit();await tick();x.depart();x.finish(address);x.depart(gameURL);x.finish(gameURL);await tick();assert.deepEqual(x.writes,[]);x.observer.destroy();
+   }
+   const y=observerHarness({address:gameURL});assert.equal(y.g.handlers.size,0);y.depart(gameURL);y.finish(gameURL);await tick();assert.deepEqual(y.writes,[]);y.observer.destroy();assert.equal(gamePage('https://play.games.dmm.com.evil.invalid/game/kancolle'),false);
+ });
+ await test('observer reset and unload cancel pending inference and remove listeners',async()=>{
+   const x=observerHarness();x.g.submit();x.depart();x.observer.reset();x.finish(gameURL);await tick();assert.deepEqual(x.writes,[]);x.observer.destroy();assert.equal(x.events.size,0);
+   const gate=deferred();let activeCheck;const y=observerHarness({save:async(_username,active)=>{activeCheck=active;await gate.promise;assert.equal(active(),false)}});y.g.submit();y.depart();y.finish(gameURL);await tick();assert.equal(activeCheck(),true);y.observer.destroy();gate.resolve();await tick();assert.equal(activeCheck(),false);
+ });
+
+ await test('independent add reconciles a matching holder and invalid observation cannot persist',async()=>{
+   const h=harness();await h.saveInferredLogin(b.username);const before=h.main[vault];assert.throws(()=>h.saveInferredLogin('bad\nusername'),e=>e.storageCode==='INVALID_CREDENTIALS');assert.equal(h.main[vault],before);const id=await h.addAccount({...b,label:'Added normally'});equal((await h.readAccountList()).lastLogin,{accountId:id});
+ });
+ await test('main-frame failure, including aborted navigation, prevents stale promotion',async()=>{
+   const x=observerHarness();x.g.submit();await tick();x.depart();x.events.get('did-fail-load')({isMainFrame:true,errorCode:-3});x.finish(gameURL);await tick();assert.deepEqual(x.writes,[]);x.observer.destroy();
+ });
+
 }
 run().catch(e=>{console.error(e);process.exitCode=1});

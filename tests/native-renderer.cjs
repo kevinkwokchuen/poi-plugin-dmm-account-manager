@@ -55,6 +55,8 @@ exports.run = async (phase, progress = () => {}) => {
       const temporary = (await s.listAccounts())[0].id;
       await s.saveLastFilledAccount(temporary);
       assert.equal(await s.readLastFilledAccount(),temporary);
+      await s.saveInferredLogin(a.username);
+      assert.equal((await s.readAccountList(()=>true,true)).lastLogin.maskedUsername,'du•••y@example.invalid');
       assert.equal(config.get(vault), undefined);
       s.endSessionMode(); await reject(s.readCredentials(), 'UNSAFE_BACKEND');
       return {ok:true, platform, phase, persistent:'BLOCKED BY POLICY', session:'PASS', nativeEncryption:'NOT VALIDATED'};
@@ -99,11 +101,20 @@ exports.run = async (phase, progress = () => {}) => {
       checkpoint('persist last filled history in native encrypted vault');
       await s.saveLastFilledAccount(primary);
       assert.equal(await s.readLastFilledAccount(),primary);
+      checkpoint('persist inferred login and masked unsaved holder in native encrypted vault');
+      await s.saveInferredLogin(b.username);
+      equal((await s.readAccountList()).lastLogin,{accountId:primary});
+      await s.saveInferredLogin(a.username);
+      equal((await s.readAccountList(()=>true,true)).lastLogin,{maskedUsername:'du•••y@example.invalid',ambiguous:false});
       const finalStored = config.get(vault);
+      assert.ok(!finalStored.includes(a.username));
       checkpoint('memory-only override preserves native encrypted vault');
       s.beginSessionMode(); await s.saveCredentials(a); equal(await s.readCredentials(),a);
       assert.equal(await s.readLastFilledAccount(),null);
       await s.saveLastFilledAccount((await s.listAccounts())[0].id);
+      assert.equal((await s.readAccountList()).lastLogin,null);
+      await s.saveInferredLogin(a.username);
+      assert.equal((await s.readAccountList()).lastLogin.accountId,(await s.listAccounts())[0].id);
       assert.equal(config.get(vault),finalStored); s.endSessionMode(); equal(await s.readCredentials(),b);
       assert.equal(await s.readLastFilledAccount(),primary);
     } else {
@@ -115,6 +126,15 @@ exports.run = async (phase, progress = () => {}) => {
       assert.equal(listed[0].active,true);
       assert.equal(listed[0].label,'Default Account');
       assert.equal(await s.readLastFilledAccount(),listed[0].id);
+      checkpoint('restore encrypted unsaved holder after process restart');
+      const history=await s.readAccountList(()=>true,true);
+      equal(history.lastLogin,{maskedUsername:'du•••y@example.invalid',ambiguous:false});
+      assert.ok(!JSON.stringify(history).includes(a.username));
+      const draft=await s.readHolderForConversion(()=>true,history.token);
+      assert.equal(draft.username,a.username); assert.equal(draft.password,undefined);
+      const converted=await s.convertLoginHolder({...a,label:'Converted'},()=>true,draft.token);
+      equal((await s.readAccountList()).lastLogin,{accountId:converted});
+      assert.equal((await s.listAccounts()).find(item=>item.active).id,listed[0].id);
     }
     return {ok:true, platform, phase, nativeEncryption:'PASS'};
   } catch (error) { return {ok:false, phase, platform:process.platform, step, code:error.storageCode || error.name}; }

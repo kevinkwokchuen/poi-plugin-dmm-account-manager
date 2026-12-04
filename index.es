@@ -2,9 +2,10 @@ import React from 'react'
 import { withTranslation } from 'react-i18next'
 import AutoLoginService from './views/auto-login-service'
 import AccountPanel from './views/account-panel'
-import { PLUGIN_KEY, readCredentials, storageErrorCode, isAutofillEnabled, endSessionMode, subscribeStorageMode, subscribeAccountChanges } from './views/credential-storage'
+import { PLUGIN_KEY, readCredentials, storageErrorCode, isAutofillEnabled, endSessionMode, subscribeStorageMode, subscribeAccountChanges, saveInferredLogin } from './views/credential-storage'
 
 // Provide access to the existing service without exposing the game webview to UI code.
+const { LoginObserver } = require('./views/login-observer.cjs')
 const getService = () => service
 const getLifecycle = () => lifecycle
 const ConnectedPanel = props => <AccountPanel {...props} getService={getService} getLifecycle={getLifecycle} />
@@ -23,7 +24,13 @@ export const pluginDidLoad = () => {
   console.log('[auto-login] Plugin loading')
   const instance = new AutoLoginService()
   service = instance
-  unsubscribeMode = subscribeStorageMode(() => { instance.cancelFill(); instance.clearLastFilled(); instance.restoreLastFilled(); instance.refreshReadiness() })
+  instance.loginObserver = new LoginObserver({
+    document, MutationObserver,
+    save: saveInferredLogin,
+    resolveContents: view => require('@electron/remote').webContents.fromId(view.getWebContentsId()),
+    warn: () => console.warn('[auto-login] Unable to persist inferred login history')
+  })
+  unsubscribeMode = subscribeStorageMode(() => { instance.cancelFill(); instance.clearLastFilled(); instance.restoreLastFilled(); instance.refreshReadiness(); instance.loginObserver.reset() })
   unsubscribeAccounts = subscribeAccountChanges(() => instance.publishLastFilled())
   // Migrate even if autofill is disabled, without blocking plugin startup.
   readCredentials(() => service === instance).catch(error => {
@@ -43,6 +50,7 @@ export const pluginDidLoad = () => {
     }
     window.config.addListener('config.set', configListener)
     instance.setEnabled(isAutofillEnabled())
+    instance.loginObserver.start()
   } catch (_) {
     pluginWillUnload()
     console.error('[auto-login] Error initializing service')
@@ -57,6 +65,7 @@ export const pluginWillUnload = () => {
   if (unsubscribeMode) unsubscribeMode()
   if (unsubscribeAccounts) unsubscribeAccounts()
   unsubscribeMode = unsubscribeAccounts = null
+  if (instance) instance.loginObserver.destroy()
   endSessionMode()
   if (configListener) {
     try {

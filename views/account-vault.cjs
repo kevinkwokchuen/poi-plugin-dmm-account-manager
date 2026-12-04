@@ -20,13 +20,16 @@ function add(vault, value) {
   const entry = { id: randomUUID(), label: label(value.label ?? DEFAULT_LABEL), ...credentials(value) }
   vault.accounts.push(entry)
   if (vault.accounts.length === 1) vault.activeAccountId = entry.id
+  reconcileLogin(vault)
   return entry.id
 }
 function edit(vault, id, value) {
   const entry = account(vault, id)
   const updates = credentials(value)
   if (value.label !== undefined) updates.label = label(value.label)
+  if (vault.lastLogin?.accountId === id && entry.username !== updates.username) delete vault.lastLogin
   Object.assign(entry, updates)
+  reconcileLogin(vault)
 }
 function activate(vault, id) { vault.activeAccountId = id === null ? null : account(vault, id).id }
 function remove(vault, id) {
@@ -34,6 +37,8 @@ function remove(vault, id) {
   vault.accounts.splice(vault.accounts.indexOf(entry), 1)
   if (vault.activeAccountId === id) activate(vault, null)
   if (vault.lastFilledAccountId === id) delete vault.lastFilledAccountId
+  if (vault.lastLogin?.accountId === id) delete vault.lastLogin
+  reconcileLogin(vault)
 }
 function activeCredentials(vault) {
   return vault.activeAccountId === null ? { username: '', password: '' } : credentials(account(vault, vault.activeAccountId))
@@ -53,4 +58,27 @@ function list(vault, reveal = false) {
   return vault.accounts.map(({id, label, username}) => ({id, label, maskedUsername: maskedUsername(username),
     active: id === vault.activeAccountId, ...(reveal === true ? { username } : {})}))
 }
-module.exports = { DEFAULT_LABEL, emptyVault, account, add, edit, activate, remove, activeCredentials, list }
+// Compare exact submitted strings. Do not guess case folding or pick among duplicates.
+function validObservedUsername(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 320 &&
+    value.trim() === value && !/[\u0000-\u001f\u007f]/.test(value)
+}
+function matchLogin(vault, username) {
+  const matches = vault.accounts.filter(a => a.username === username)
+  return matches.length === 1 ? { accountId: matches[0].id } : { username }
+}
+function reconcileLogin(vault) {
+  if (vault.lastLogin?.username !== undefined) vault.lastLogin = matchLogin(vault, vault.lastLogin.username)
+  else if (vault.lastLogin?.accountId) {
+    const entry = vault.accounts.find(a => a.id === vault.lastLogin.accountId)
+    if (!entry) delete vault.lastLogin
+    else if (vault.accounts.filter(a => a.username === entry.username).length !== 1)
+      vault.lastLogin = { username: entry.username }
+  }
+}
+function loginProjection(vault) {
+  if (vault.lastLogin?.accountId) return { accountId: vault.lastLogin.accountId }
+  if (vault.lastLogin?.username !== undefined) return { maskedUsername: maskedUsername(vault.lastLogin.username), ambiguous: vault.accounts.filter(a => a.username === vault.lastLogin.username).length > 1 }
+  return null
+}
+module.exports = { DEFAULT_LABEL, emptyVault, account, add, edit, activate, remove, activeCredentials, list, validObservedUsername, matchLogin, loginProjection }

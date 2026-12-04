@@ -87,5 +87,13 @@
   "Last filled account does not verify the current DMM login.": "上次填充的账号不代表当前 DMM 登录身份已得到验证。",
   "Check login form": "检查登录表单",
   "Last filled": "上次填充",
-  "Last filled marks the most recent successful plugin fill, not a verified DMM login.": "上次填充仅表示插件最近一次成功填充的账号，并不代表已验证的 DMM 登录身份。"
+  "Last filled marks the most recent successful plugin fill, not a verified DMM login.": "上次填充仅表示插件最近一次成功填充的账号，并不代表已验证的 DMM 登录身份。",
+  "Last login (inferred)": "最近登录（推测）",
+  "Unsaved account": "未保存的账号",
+  "Add to accounts": "添加到账号列表",
+  "Add observed account": "添加检测到的账号",
+  "Clear login history": "清除登录记录",
+  "Last login is inferred from submission and navigation, not verified DMM identity.": "最近登录根据表单提交及页面跳转推测，并非经 DMM 验证的身份。",
+  "Ambiguous account": "无法唯一识别的账号",
+  "More than one saved account matches this username.": "多个已保存账号匹配此用户名。"
 }

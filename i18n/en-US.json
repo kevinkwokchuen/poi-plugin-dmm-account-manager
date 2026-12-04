@@ -87,5 +87,13 @@
   "Last filled account does not verify the current DMM login.": "Last filled account does not verify the current DMM login.",
   "Check login form": "Check login form",
   "Last filled": "Last filled",
-  "Last filled marks the most recent successful plugin fill, not a verified DMM login.": "Last filled marks the most recent successful plugin fill, not a verified DMM login."
+  "Last filled marks the most recent successful plugin fill, not a verified DMM login.": "Last filled marks the most recent successful plugin fill, not a verified DMM login.",
+  "Last login (inferred)": "Last login (inferred)",
+  "Unsaved account": "Unsaved account",
+  "Add to accounts": "Add to accounts",
+  "Add observed account": "Add observed account",
+  "Clear login history": "Clear login history",
+  "Last login is inferred from submission and navigation, not verified DMM identity.": "Last login is inferred from submission and navigation, not verified DMM identity.",
+  "Ambiguous account": "Ambiguous account",
+  "More than one saved account matches this username.": "More than one saved account matches this username."
 }

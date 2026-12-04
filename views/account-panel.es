@@ -2,7 +2,7 @@ import React from 'react'
 import { Button, Callout, FormGroup, InputGroup, Switch, Tag, Divider } from '@blueprintjs/core'
 import { PLUGIN_KEY, readAccountList, getAccount, addAccount, editAccount,
   deleteAccount, setActiveAccount, selectAccount, isAutofillEnabled, storageErrorCode,
-  isSessionMode, beginSessionMode, endSessionMode, subscribeStorageMode, subscribeAccountChanges, isCredentialSnapshotCurrent } from './credential-storage'
+  isSessionMode, beginSessionMode, endSessionMode, subscribeStorageMode, subscribeAccountChanges, isCredentialSnapshotCurrent, readHolderForConversion, convertLoginHolder, clearLoginHistory } from './credential-storage'
 
 const emptyDraft = () => ({ label: '', username: '', password: '' })
 const wrap = { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }
@@ -17,7 +17,7 @@ export default class AccountPanel extends React.Component {
     this.editToken = undefined
     this.refreshPending = false
     this.refreshTimer = null
-    this.state = { accounts: [], selected: null, editor: null, draft: emptyDraft(),
+    this.state = { accounts: [], lastLogin: null, selected: null, editor: null, draft: emptyDraft(),
       showPassword: false, showUsernames: false, manualReady: false, manualCheckAvailable: false, lastFilledId: null, dirty: false, confirm: null, busy: true,
       loaded: false, error: null, notice: null, sessionMode: isSessionMode(), enabled: false }
   }
@@ -50,6 +50,7 @@ export default class AccountPanel extends React.Component {
     this.unsubscribeReadiness = null
     this.state.draft = emptyDraft()
     this.state.accounts = []
+    this.state.lastLogin = null
     this.state.showUsernames = false
   }
 
@@ -107,7 +108,7 @@ export default class AccountPanel extends React.Component {
     if (this.refreshTimer !== null) clearTimeout(this.refreshTimer)
     this.refreshTimer = null
     this.listToken = this.editToken = undefined
-    this.setState({ busy: false, loaded: false, accounts: [], selected: null,
+    this.setState({ busy: false, loaded: false, accounts: [], lastLogin: null, selected: null,
       editor: null, draft: emptyDraft(), dirty: false, showPassword: false,
       confirm: null, error: null, notice: null, fillMessage: null, showUsernames: false, manualReady: false, sessionMode: isSessionMode() }, () => {
       this.bindManualReadiness()
@@ -142,7 +143,7 @@ export default class AccountPanel extends React.Component {
         const stillCurrent = active()
         this.operation = null
         if (stillCurrent) this.setState({ busy: false }, this.flushAccountRefresh)
-        else this.setState({ busy: false, loaded: false, accounts: [], selected: null, editor: null,
+        else this.setState({ busy: false, loaded: false, accounts: [], lastLogin: null, selected: null, editor: null,
           draft: emptyDraft(), dirty: false, confirm: null, showPassword: false, showUsernames: false, manualReady: false, sessionMode: isSessionMode() })
       }
     }
@@ -157,7 +158,7 @@ export default class AccountPanel extends React.Component {
       chooseDefault ? (accounts.find(a => a.active) || accounts[0])?.id || null : null
     selectAccount(selected)
     const service = this.props.getService()
-    this.setState({ accounts, selected, loaded: true, showUsernames: reveal, sessionMode: isSessionMode(),
+    this.setState({ accounts, lastLogin: result.lastLogin, selected, loaded: true, showUsernames: reveal, sessionMode: isSessionMode(),
       lastFilledId: service && typeof service.getLastFilledAccount === 'function' ? service.getLastFilledAccount() : null })
   }
 
@@ -171,7 +172,7 @@ export default class AccountPanel extends React.Component {
         if (active()) {
           this.listToken = undefined
           selectAccount(null)
-          this.setState({ loaded: false, accounts: [], selected: null, showUsernames: false })
+          this.setState({ loaded: false, accounts: [], lastLogin: null, selected: null, showUsernames: false })
         }
         throw e
       }
@@ -238,8 +239,31 @@ export default class AccountPanel extends React.Component {
     })
   }
 
+  startConversion = () => {
+    if (!this.canManage() || !this.state.lastLogin?.maskedUsername || this.state.lastLogin.ambiguous || !this.listToken) return
+    const token = this.listToken
+    return this.run(async active => {
+      const holder = await readHolderForConversion(active, token)
+      if (!active()) return
+      this.editToken = holder.token
+      this.setState({ editor: { kind: 'convert' }, draft: { label: '', username: holder.username, password: '' }, dirty: false })
+    })
+  }
+
+  clearHistory = () => {
+    if (!this.canManage() || !this.state.lastLogin || !this.listToken) return
+    const token = this.listToken
+    // Also invalidate any not-yet-committed inference from the current attempt.
+    this.props.getService()?.loginObserver?.reset()
+    return this.run(async active => {
+      await clearLoginHistory(active, token)
+      if (active()) await this.refreshList(active)
+    })
+  }
+
   changeDraft = field => event => {
     if (this.operation || !this.state.editor || this.state.confirm || this.state.sessionMode !== isSessionMode()) return
+    if (field === 'username' && this.state.editor.kind === 'convert') return
     const value = event.target.value
     this.setState(old => ({ draft: { ...old.draft, [field]: value }, dirty: true, error: null, notice: null }))
   }
@@ -268,12 +292,13 @@ export default class AccountPanel extends React.Component {
     return this.run(async active => {
       let id = editor.id
       if (editor.kind === 'add') id = await addAccount(draft, active)
+      else if (editor.kind === 'convert') id = await convertLoginHolder(draft, active, this.editToken)
       else await editAccount(id, draft, active, this.editToken)
       if (!active()) return
       // The write has committed. Clear the editor before refreshing so a read
       // failure cannot invite a duplicate add or repeat a completed mutation.
       this.resetEditor()
-      this.setState({ loaded: false, accounts: [], selected: null, notice: 'Account saved.' })
+      this.setState({ loaded: false, accounts: [], lastLogin: null, selected: null, notice: 'Account saved.' })
       this.listToken = undefined
       selectAccount(null)
       await this.refreshList(active, id)
@@ -315,7 +340,7 @@ export default class AccountPanel extends React.Component {
         if (!active()) return
         selectAccount(null)
         this.listToken = undefined
-        this.setState({ loaded: false, accounts: [], selected: null, notice: 'Account deleted.' })
+        this.setState({ loaded: false, accounts: [], lastLogin: null, selected: null, notice: 'Account deleted.' })
         await this.refreshList(active, null)
       })
     }
@@ -341,7 +366,7 @@ export default class AccountPanel extends React.Component {
   render() {
     const { t } = this.props
     const { accounts, selected, editor, draft, dirty, showPassword, confirm, busy, loaded,
-      error, notice, sessionMode, enabled, showUsernames, manualReady, manualCheckAvailable, fillMessage, lastFilledId } = this.state
+      error, notice, sessionMode, enabled, showUsernames, manualReady, manualCheckAvailable, fillMessage, lastFilledId, lastLogin } = this.state
     const account = accounts.find(a => a.id === selected)
     const active = accounts.find(a => a.active)
     const locked = busy || !loaded || !!editor || !!confirm
@@ -366,10 +391,16 @@ export default class AccountPanel extends React.Component {
             <strong>{item.label}</strong>{' '}{item.active && <Tag minimal intent="success">{t('Active')}</Tag>}
             {item.id === selected && <Tag minimal>{t('Selected')}</Tag>}
             {item.id === lastFilledId && <Tag minimal intent="primary">{t('Last filled')}</Tag>}
+            {item.id === lastLogin?.accountId && <Tag minimal intent="warning">{t('Last login (inferred)')}</Tag>}
             <span style={{ display: 'block', opacity: 0.8 }}>{(showUsernames ? item.username : item.maskedUsername) || t('Username not set')}</span>
           </span>
         </Button>)}
       </div>
+      {loaded && lastLogin?.maskedUsername && <Callout intent="none" style={{ margin: '8px 0' }}>
+        <strong>{t(lastLogin.ambiguous ? 'Ambiguous account' : 'Unsaved account')}</strong> <Tag minimal intent="warning">{t('Last login (inferred)')}</Tag>
+        <p style={{ margin: '4px 0' }}>{lastLogin.maskedUsername}</p>
+        {lastLogin.ambiguous ? <p>{t('More than one saved account matches this username.')}</p> : <Button small disabled={locked} onClick={this.startConversion}>{t('Add to accounts')}</Button>}
+      </Callout>}
       {!editor && <div style={wrap}>
         <Button small intent="primary" disabled={locked || !account || !manualReady || !this.props.getService()} onClick={this.fillSelected}>{t('Fill login form')}</Button>
         <Button small disabled={locked || !account} onClick={this.activate}>{t(account?.active ? 'Clear active' : 'Set active')}</Button>
@@ -379,9 +410,9 @@ export default class AccountPanel extends React.Component {
       {!editor && <p style={{ marginTop: 6, opacity: 0.8 }}>{t(!this.props.getService() ? 'Open the main poi plugin panel to fill the login form.' : manualReady ? 'DMM login form available. Fill replaces both fields.' : 'Waiting for validated DMM login form.')}</p>}
       {!editor && !manualReady && manualCheckAvailable && <Button small minimal disabled={busy || !!confirm} onClick={() => this.props.getService()?.refreshReadiness()}>{t('Check login form')}</Button>}
       {editor && <div style={{ marginTop: 12 }}>
-        <Divider /><h5>{t(editor.kind === 'add' ? 'Add account' : 'Edit account')}</h5>
+        <Divider /><h5>{t(editor.kind === 'convert' ? 'Add observed account' : editor.kind === 'add' ? 'Add account' : 'Edit account')}</h5>
         {['label','username','password'].map(field => <FormGroup key={field} label={t(field === 'label' ? 'Account label' : field === 'username' ? 'Username' : 'Password')}>
-          <InputGroup value={draft[field]} disabled={busy || !!confirm} autoComplete="off" spellCheck={false}
+          <InputGroup value={draft[field]} disabled={busy || !!confirm || (editor.kind === 'convert' && field === 'username')} autoComplete="off" spellCheck={false}
             aria-label={t(field === 'label' ? 'Account label' : field === 'username' ? 'Username' : 'Password')}
             type={field === 'password' && !showPassword ? 'password' : 'text'} onChange={this.changeDraft(field)}
             rightElement={field === 'password' ? <Button minimal small disabled={busy || !!confirm} onClick={() => this.setState({ showPassword: !showPassword })}>{t(showPassword ? 'Hide' : 'Show')}</Button> : undefined} />
@@ -398,6 +429,7 @@ export default class AccountPanel extends React.Component {
       <Divider />
       <p>{t('Active autofill account')}: <strong>{loaded ? active?.label || t('None') : t('Unknown')}</strong></p>
       <p style={{ opacity: 0.8 }}>{t('Last filled marks the most recent successful plugin fill, not a verified DMM login.')}</p>
+      {lastLogin && <><p style={{ opacity: 0.8 }}>{t('Last login is inferred from submission and navigation, not verified DMM identity.')}</p><Button small disabled={locked} onClick={this.clearHistory}>{t('Clear login history')}</Button></>}
       <Button small disabled={busy || !!editor || !!confirm || !this.props.getService()} onClick={this.requestMode}>{t(sessionMode ? 'End session mode and reload vault' : 'Enable session-only mode')}</Button>
       {!this.props.getService() && <p>{t('Open settings in the main poi window to use session mode.')}</p>}
       <p style={{ marginTop: 12, opacity: 0.8 }}>{t('Manual login button click is required for security')}</p>
