@@ -65,5 +65,18 @@
   "Logged-in account": "Logged-in account",
   "Account saved.": "Account saved.",
   "Active account updated. DMM session unchanged.": "Active account updated. DMM session unchanged.",
-  "Account deleted.": "Account deleted."
+  "Account deleted.": "Account deleted.",
+  "Show usernames": "Show usernames",
+  "Fill login form": "Fill login form",
+  "Login form filled. Click the DMM login button manually.": "Login form filled. Click the DMM login button manually.",
+  "Autofill is busy. Try again.": "Autofill is busy. Try again.",
+  "Accounts changed. Reload accounts and try again.": "Accounts changed. Reload accounts and try again.",
+  "Selected account has incomplete credentials.": "Selected account has incomplete credentials.",
+  "Validated DMM login form unavailable.": "Validated DMM login form unavailable.",
+  "Unable to fill login form. Check the page and try again.": "Unable to fill login form. Check the page and try again.",
+  "Autofill service disabled.": "Autofill service disabled.",
+  "Open the main poi plugin panel to fill the login form.": "Open the main poi plugin panel to fill the login form.",
+  "DMM login form available. Fill replaces both fields.": "DMM login form available. Fill replaces both fields.",
+  "Waiting for validated DMM login form.": "Waiting for validated DMM login form.",
+  "Fill interrupted. Check the current login form.": "Fill interrupted. Check the current login form."
 }

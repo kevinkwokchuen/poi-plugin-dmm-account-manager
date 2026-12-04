@@ -89,7 +89,7 @@ async function run(){
    return {panel,h,listeners,unload(){life++;service=null;h.endSessionMode()}};
  }
  const tick=()=>new Promise(r=>setImmediate(r));
- await test('account panel lists masked usernames only and edits one account',async()=>{const {panel,h}=ui();panel.componentDidMount();await tick();assert.equal(panel.state.loaded,true);assert.equal(panel.state.accounts.length,1);assert.equal(panel.state.accounts[0].maskedUsername,'d••••');assert.equal(panel.state.accounts[0].password,undefined);assert.equal(panel.state.draft.password,'');await panel.startEdit();assert.equal(panel.state.draft.password,a.password);panel.changeDraft('username')({target:{value:b.username}});h.controls.failEncrypt=true;await panel.save();assert.equal(panel.state.draft.username,b.username);assert.equal(panel.state.dirty,true);assert.equal(panel.state.error,'ENCRYPT_FAILED');h.controls.failEncrypt=false;await panel.save();assert.equal(panel.state.editor,null);assert.equal(panel.state.draft.password,'');equal(await h.readCredentials(),{username:b.username,password:a.password});panel.componentWillUnmount()});
+ await test('account panel lists masked usernames only and edits one account',async()=>{const {panel,h}=ui();panel.componentDidMount();await tick();assert.equal(panel.state.loaded,true);assert.equal(panel.state.accounts.length,1);assert.equal(panel.state.accounts[0].maskedUsername,'du•••y@example.invalid');assert.equal(panel.state.accounts[0].password,undefined);assert.equal(panel.state.draft.password,'');await panel.startEdit();assert.equal(panel.state.draft.password,a.password);panel.changeDraft('username')({target:{value:b.username}});h.controls.failEncrypt=true;await panel.save();assert.equal(panel.state.draft.username,b.username);assert.equal(panel.state.dirty,true);assert.equal(panel.state.error,'ENCRYPT_FAILED');h.controls.failEncrypt=false;await panel.save();assert.equal(panel.state.editor,null);assert.equal(panel.state.draft.password,'');equal(await h.readCredentials(),{username:b.username,password:a.password});panel.componentWillUnmount()});
  await test('unmounted account panel ignores pending load',async()=>{const h=harness({[vault]:pack(a)});h.controls.decryptGate=deferred();const {panel,listeners}=ui(h);panel.componentDidMount();panel.componentWillUnmount();h.controls.decryptGate.resolve();await tick();assert.equal(panel.state.accounts.length,0);assert.equal(panel.state.draft.password,'');assert.equal(listeners.size,0)});
  await test('account panel add, select, activate and delete confirmed',async()=>{const {panel,h}=ui();panel.componentDidMount();await tick();const first=panel.state.selected;panel.startAdd();for(const [k,v] of Object.entries({label:'Second',...b}))panel.changeDraft(k)({target:{value:v}});await panel.save();const second=panel.state.selected;assert.notEqual(first,second);equal(await h.readCredentials(),a);assert.equal(h.getRuntimeAccountState().selectedAccountId,second);await panel.activate();equal(await h.readCredentials(),b);panel.requestDelete();assert.equal((await h.listAccounts()).length,2);await panel.confirmAction();assert.equal(panel.state.selected,null);assert.equal(panel.state.accounts.length,1);equal(await h.readCredentials(),{username:'',password:''});assert.equal(h.getRuntimeAccountState().loggedInAccountId,null);panel.componentWillUnmount()});
  await test('account panel stale draft retained and delete confirmation cannot overwrite changed list',async()=>{const {panel,h}=ui();panel.componentDidMount();await tick();const id=panel.state.selected;await panel.startEdit();panel.changeDraft('label')({target:{value:'Draft'}});await h.editAccount(id,{label:'External',...a});await panel.save();assert.equal(panel.state.error,'CONFIG_CHANGED');assert.equal(panel.state.draft.label,'Draft');panel.cancelEdit();assert.equal(panel.state.confirm.kind,'discard');panel.confirmAction();panel.requestDelete();await panel.confirmAction();assert.equal(panel.state.error,'CONFIG_CHANGED');assert.equal((await h.listAccounts()).length,1);await panel.reload();assert.equal(panel.state.accounts[0].label,'External');panel.componentWillUnmount()});
@@ -100,8 +100,125 @@ async function run(){
  await test('idle account editor is cleared on storage mode change',async()=>{const {panel,h}=ui();panel.componentDidMount();await tick();await panel.startEdit();assert.equal(panel.state.draft.password,a.password);h.beginSessionMode();await tick();assert.equal(panel.state.editor,null);assert.equal(panel.state.draft.password,'');assert.equal(panel.state.accounts.length,0);assert.equal(panel.state.sessionMode,true);panel.componentWillUnmount()});
  await test('idle account editor is cleared on plugin unload',async()=>{const {panel,unload}=ui();panel.componentDidMount();await tick();await panel.startEdit();unload();assert.equal(panel.state.editor,null);assert.equal(panel.state.draft.password,'');assert.equal(panel.state.loaded,false);panel.componentWillUnmount()});
 
- await test('rendered account list contains no raw credential or guest controls',async()=>{const {panel}=ui();panel.componentDidMount();await tick();const list=JSON.stringify(panel.render());assert.ok(list.includes('Default Account'));assert.ok(list.includes('d••••'));assert.ok(!list.includes(a.username));assert.ok(!list.includes(a.password));assert.ok(!list.includes('Switch DMM account'));assert.ok(!list.includes('Fill login form'));panel.componentWillUnmount()});
+ await test('rendered account list contains no raw credential or guest controls',async()=>{const {panel}=ui();panel.componentDidMount();await tick();const list=JSON.stringify(panel.render());assert.ok(list.includes('Default Account'));assert.ok(list.includes('du•••y@example.invalid'));assert.ok(!list.includes(a.username));assert.ok(!list.includes(a.password));assert.ok(!list.includes('Switch DMM account'));assert.ok(list.includes('Fill login form'));panel.componentWillUnmount()});
  await test('clear active and cancel delete preserve account and login state',async()=>{const {panel,h}=ui();panel.componentDidMount();await tick();const id=panel.state.selected;await panel.activate();equal(await h.readCredentials(),{username:'',password:''});assert.equal(panel.state.selected,id);assert.equal(h.getRuntimeAccountState().loggedInAccountId,null);panel.requestDelete();panel.setState({confirm:null});assert.equal((await h.listAccounts()).length,1);await panel.activate();equal(await h.readCredentials(),a);panel.componentWillUnmount()});
+
+ // Exercise the actual generated guest script, not just its return value. All
+ // guest data is fictional; this Node VM is never used in an Electron renderer.
+ function manualGuest() {
+   class HTMLInputElement {
+     constructor(form,value){this.form=form;this._value=value;this.events=[]}
+     get value(){return this._value}
+     set value(value){this._value=value}
+     dispatchEvent(event){this.events.push(event.type)}
+   }
+   class Event { constructor(type,options){this.type=type;this.bubbles=options.bubbles} }
+   const location=new URL('https://accounts.dmm.com/service/login/password');
+   const form={action:'https://accounts.dmm.com/service/login/password/authenticate',method:'post',submits:0,submit(){this.submits++},requestSubmit(){this.submits++}};
+   const login=new HTMLInputElement(form,'old@example.invalid'), pass=new HTMLInputElement(form,'old-password');
+   const remember={checked:true};
+   const document={querySelector:s=>s==='input#login_id[name="login_id"][type="email"]'?login:s==='input#password[name="password"][type="password"]'?pass:null};
+   const context=vm.createContext({document,location,URL,HTMLInputElement,Event});
+   return {document,location,form,login,pass,remember,execute:s=>vm.runInContext(s,context)};
+ }
+ async function manualHarness({session=false}={}) {
+   const h=harness({[vault]:pack(a),[key+'enabled']:true});
+   if(session){h.beginSessionMode();await h.addAccount(a)}
+   const id=await h.addAccount({...b,label:'Second'});
+   const list=await h.readAccountList();
+   const controls={enabled:true,reads:0,scripts:[],loading:false,connected:true,url:'https://accounts.dmm.com/service/login/password',caller:true};
+   let guest=manualGuest();
+   const S=load('views/auto-login-service.es',{'./credential-storage':{...h,isAutofillEnabled:()=>controls.enabled,
+     getAccount:async(...args)=>{controls.reads++;if(controls.gate)await controls.gate.promise;return h.getAccount(...args)}}}).default;
+   const service=new S();
+   const webview={get isConnected(){return controls.connected},getURL:()=>controls.url,isLoading:()=>controls.loading,
+     executeJavaScript:async source=>{controls.scripts.push(source);return guest.execute(source)},removeEventListener(){}};
+   service.hasInitialized=true;service.activation='test-activation';service.webview=webview;
+   return {h,id,list,controls,service,webview,get guest(){return guest},reloadGuest(){guest=manualGuest()},
+     fill:()=>service.fillSelectedAccount(id,list.token,()=>controls.caller)};
+ }
+ await test('improved masking differentiates accounts and conceals short usernames',async()=>{
+   const v=require('../views/account-vault.cjs');const data=v.emptyVault();
+   for(const username of ['admiral123@gmail.com','admiral456@gmail.com','x','ab','abc','abcd','abcde','abcdef','😀',''])v.add(data,{username,password:'secret'});
+   const list=v.list(data);assert.equal(list[0].maskedUsername,'adm•••23@gmail.com');assert.equal(list[1].maskedUsername,'adm•••56@gmail.com');
+   for(let i=2;i<list.length-1;i++){assert.notEqual(list[i].maskedUsername,data.accounts[i].username);assert.ok(list[i].maskedUsername.includes('•'))}
+   assert.equal(list[9].maskedUsername,'');assert.ok(list.every(x=>!('username' in x)&&!('password' in x)));
+ });
+ await test('explicit reveal returns only usernames and preserves vault',async()=>{
+   const h=harness({[vault]:pack(a)});await h.readCredentials();const original=h.main[vault];
+   const masked=await h.readAccountList();assert.equal(masked.accounts[0].username,undefined);
+   const revealed=await h.readAccountList(()=>true,true);assert.equal(revealed.accounts[0].username,a.username);assert.equal(revealed.accounts[0].password,undefined);
+   assert.equal(h.main[vault],original);assert.equal((await h.listAccounts())[0].username,undefined);
+ });
+ await test('manual fill overwrites both fields with selected account without activation or login submission',async()=>{
+   const x=await manualHarness();const original=x.h.main[vault];assert.equal(await x.fill(),'filled');
+   assert.equal(x.guest.login.value,b.username);assert.equal(x.guest.pass.value,b.password);
+   assert.deepEqual(x.guest.login.events,['input','change']);assert.deepEqual(x.guest.pass.events,['input','change']);
+   assert.equal(x.guest.form.submits,0);assert.equal(x.guest.remember.checked,true);assert.equal(x.controls.reads,1);
+   assert.ok(!x.controls.scripts[0].includes(b.username));assert.ok(!x.controls.scripts[0].includes(b.password));
+   assert.ok(!x.controls.scripts[1].includes(a.username));assert.equal(x.h.main[vault],original);
+   equal(await x.h.readCredentials(),a);assert.equal(x.h.getRuntimeAccountState().loggedInAccountId,null);
+   x.guest.login.value='';x.guest.pass.value='';x.service.completed=false;await x.service.fillLoginForm(x.webview,0);
+   assert.equal(x.guest.login.value,'');assert.equal(x.guest.pass.value,'');
+   assert.equal(await x.fill(),'filled');assert.equal(x.guest.login.value,b.username);x.service.destroy();
+ });
+ await test('manual fill preserves special characters and never touches remember-me',async()=>{
+   const x=await manualHarness();await x.h.editAccount(x.id,{...a,password:'quote\'"\\\n${literal}'});const list=await x.h.readAccountList();
+   x.guest.remember.checked=false;assert.equal(await x.service.fillSelectedAccount(x.id,list.token),'filled');assert.equal(x.guest.pass.value,'quote\'"\\\n${literal}');assert.equal(x.guest.remember.checked,false);x.service.destroy();
+ });
+ await test('manual fill refuses wrong URL, disabled service, loading or disconnected webview before reading credentials',async()=>{
+   for(const change of [c=>c.url='https://accounts.dmm.com.example.invalid/service/login/password',c=>c.url='https://accounts.dmm.com/other',c=>c.enabled=false,c=>c.loading=true,c=>c.connected=false,c=>c.caller=false]){
+     const x=await manualHarness();change(x.controls);assert.equal(await x.fill(),'not-ready');assert.equal(x.controls.reads,0);assert.equal(x.controls.scripts.length,0);x.service.destroy();
+   }
+ });
+ await test('manual fill refuses invalid form action, method, or mismatched forms before reading credentials',async()=>{
+   for(const change of [g=>g.form.action='https://example.invalid/service/login/password/authenticate',g=>g.form.action='https://accounts.dmm.com/other',g=>g.form.method='get',g=>g.pass.form={}]){
+     const x=await manualHarness();change(x.guest);assert.equal(await x.fill(),'not-ready');assert.equal(x.controls.reads,0);assert.equal(x.guest.login.value,'old@example.invalid');x.service.destroy();
+   }
+ });
+ await test('manual fill refuses stale account-list token before guest access',async()=>{
+   const x=await manualHarness();await x.h.editAccount(x.id,a);assert.equal(await x.fill(),'account-changed');assert.equal(x.controls.scripts.length,0);assert.equal(x.controls.reads,0);x.service.destroy();
+ });
+ await test('manual fill refuses an account changed during credential retrieval',async()=>{
+   const x=await manualHarness();x.controls.gate=deferred();const pending=x.fill();await tick();await x.h.editAccount(x.id,a);x.controls.gate.resolve();assert.equal(await pending,'account-changed');assert.equal(x.controls.scripts.length,1);assert.equal(x.guest.login.value,'old@example.invalid');x.service.destroy();
+ });
+ await test('manual fill cancels pending reads on navigation, disable, unload, panel close or webview replacement',async()=>{
+   for(const change of [x=>x.service.cancelFill(),x=>x.controls.enabled=false,x=>x.service.destroy(),x=>x.controls.caller=false,x=>x.controls.connected=false,x=>x.controls.url='https://example.invalid/']){
+     const x=await manualHarness();x.controls.gate=deferred();const pending=x.fill();await tick();assert.equal(x.controls.reads,1);change(x);x.controls.gate.resolve();const result=await pending;assert.notEqual(result,'filled');assert.equal(x.controls.scripts.length,1);assert.equal(x.guest.login.value,'old@example.invalid');x.service.destroy();
+   }
+ });
+ await test('manual fill rejects same-URL replacement document without navigation event',async()=>{
+   const x=await manualHarness();x.controls.gate=deferred();const pending=x.fill();await tick();x.reloadGuest();x.controls.gate.resolve();assert.equal(await pending,'not-ready');assert.equal(x.guest.login.value,'old@example.invalid');assert.equal(x.guest.pass.value,'old-password');x.service.destroy();
+ });
+ await test('manual fill revalidates form after credential retrieval',async()=>{
+   const x=await manualHarness();x.controls.gate=deferred();const pending=x.fill();await tick();x.guest.form.action='https://example.invalid/';x.controls.gate.resolve();assert.equal(await pending,'not-ready');assert.equal(x.guest.login.value,'old@example.invalid');x.service.destroy();
+ });
+ await test('manual requests and automatic fill share an exclusive in-flight operation',async()=>{
+   const x=await manualHarness();x.controls.gate=deferred();const pending=x.fill();await tick();assert.equal(await x.fill(),'busy');await x.service.fillLoginForm(x.webview,0);assert.equal(x.controls.scripts.length,1);x.controls.gate.resolve();assert.equal(await pending,'filled');x.service.destroy();
+   const y=await manualHarness();y.service.inFlight={};assert.equal(await y.fill(),'busy');assert.equal(y.controls.scripts.length,0);y.service.destroy();
+ });
+ await test('manual fill supports session-only accounts without modifying encrypted vault',async()=>{
+   const x=await manualHarness({session:true});const original=x.h.main[vault];assert.equal(await x.fill(),'filled');assert.equal(x.guest.login.value,b.username);assert.equal(x.h.main[vault],original);x.service.destroy();
+ });
+ await test('manual fill rejects incomplete or inaccessible credentials and storage mode changes',async()=>{
+   const x=await manualHarness();await x.h.editAccount(x.id,{username:b.username,password:''});const list=await x.h.readAccountList();assert.equal(await x.service.fillSelectedAccount(x.id,list.token),'credentials-unavailable');assert.equal(x.guest.login.value,'old@example.invalid');
+   x.h.controls.failDecrypt=true;assert.equal(await x.service.fillSelectedAccount(x.id,list.token),'failed');assert.equal(x.guest.login.value,'old@example.invalid');x.service.destroy();
+   const y=await manualHarness();y.controls.gate=deferred();const pending=y.fill();await tick();y.h.beginSessionMode();y.controls.gate.resolve();assert.notEqual(await pending,'filled');assert.equal(y.controls.scripts.length,1);y.service.destroy();
+ });
+ await test('manual readiness probe never reads credentials and resets on cancellation',async()=>{
+   const x=await manualHarness();const updates=[];const unsubscribe=x.service.subscribeManualReadiness(v=>updates.push(v));await tick();assert.deepEqual(updates,[false,true]);assert.equal(x.controls.reads,0);assert.ok(!x.controls.scripts[0].includes(b.username));x.service.cancelFill();assert.deepEqual(updates,[false,true,false]);x.controls.url='https://example.invalid/';await x.service.refreshReadiness();assert.equal(x.controls.scripts.length,1);unsubscribe();assert.equal(x.service.readinessListeners.size,0);x.service.destroy();
+ });
+ await test('username reveal is opt-in, hides without storage, and resets on mode change and close',async()=>{
+   const {panel,h}=ui();panel.componentDidMount();await tick();assert.equal(panel.state.showUsernames,false);assert.equal(panel.state.accounts[0].username,undefined);
+   await panel.toggleUsernames();assert.equal(panel.state.showUsernames,true);assert.equal(panel.state.accounts[0].username,a.username);assert.equal(panel.state.accounts[0].password,undefined);assert.ok(JSON.stringify(panel.render()).includes(a.username));
+   h.controls.failDecrypt=true;await panel.toggleUsernames();assert.equal(panel.state.showUsernames,false);assert.equal(panel.state.accounts[0].username,undefined);assert.ok(!JSON.stringify(panel.render()).includes(a.username));h.controls.failDecrypt=false;
+   await panel.toggleUsernames();h.beginSessionMode();await tick();assert.equal(panel.state.showUsernames,false);assert.equal(panel.state.accounts.length,0);h.endSessionMode();await tick();await panel.toggleUsernames();panel.componentWillUnmount();assert.equal(panel.state.showUsernames,false);assert.equal(panel.state.accounts.length,0);
+ });
+ await test('panel sends selected account ID and snapshot, never password, only with enabled service and ready form',async()=>{
+   const {panel,h}=ui();const service=panel.props.getService();let ready, calls=[];service.subscribeManualReadiness=fn=>{ready=fn;fn(false);return ()=>{ready=null}};service.fillSelectedAccount=async(id,token,active)=>{assert.ok(active());assert.ok(h.isCredentialSnapshotCurrent(token));calls.push(id);return 'filled'};
+   panel.componentDidMount();await tick();const first=panel.state.selected;const second=await h.addAccount(b);await panel.reload();panel.choose(second);
+   await panel.fillSelected();assert.equal(calls.length,0);ready(true);panel.setState({enabled:false});await panel.fillSelected();assert.equal(calls.length,0);panel.setState({enabled:true});await panel.fillSelected();assert.deepEqual(calls,[second]);assert.equal(panel.state.notice,'Login form filled. Click the DMM login button manually.');assert.equal((await h.listAccounts()).find(a=>a.active).id,first);panel.componentWillUnmount();assert.equal(ready,null);
+ });
 
 }
 run().catch(e=>{console.error(e);process.exitCode=1});

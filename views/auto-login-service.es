@@ -1,4 +1,4 @@
-import { getActiveAccount, isCredentialSnapshotCurrent, storageErrorCode, isAutofillEnabled } from './credential-storage'
+import { getActiveAccount, getAccount, isCredentialSnapshotCurrent, storageErrorCode, isAutofillEnabled } from './credential-storage'
 const ORIGIN = 'https://accounts.dmm.com'
 const LOGIN_PATH = '/service/login/password'
 const AUTH_PATH = LOGIN_PATH + '/authenticate'
@@ -17,6 +17,37 @@ function isLoginURL(value) {
   }
 }
 
+// Credential-free guest validation. This is used both for panel readiness and
+// immediately before manual filling; no guest UI is created.
+function guestValidation(beforeForm = '') {
+  return `          const origin = ${JSON.stringify(ORIGIN)};
+          const loginPath = ${JSON.stringify(LOGIN_PATH)};
+          const authPath = ${JSON.stringify(AUTH_PATH)};
+          if (location.origin !== origin || !(location.pathname === loginPath ||
+              location.pathname === loginPath + '/' ||
+              location.pathname.startsWith(loginPath + '/=/'))) return 'rejected';
+          ${beforeForm}
+          const login = document.querySelector('input#login_id[name="login_id"][type="email"]');
+          const pass = document.querySelector('input#password[name="password"][type="password"]');
+          if (!login || !pass) return 'not-ready';
+          if (!login.form || login.form !== pass.form) return 'rejected';
+          const form = login.form;
+          const action = new URL(form.action);
+          if (action.origin !== origin || action.pathname !== authPath ||
+              form.method.toLowerCase() !== 'post') return 'rejected';
+`
+}
+
+async function probeGuest(webview, script) {
+  let timer
+  try {
+    return await Promise.race([
+      webview.executeJavaScript(script),
+      new Promise(resolve => { timer = setTimeout(() => resolve('not-ready'), 3000) })
+    ])
+  } finally { if (timer !== undefined) clearTimeout(timer) }
+}
+
 class AutoLoginService {
   constructor() {
     this.hasInitialized = false
@@ -27,9 +58,15 @@ class AutoLoginService {
     this.webview = null
     this.loadListener = null
     this.navigationListener = null
+    this.inPageListener = null
     this.observer = null
     this.completed = false
     this.inFlight = null
+    this.manualReady = false
+    this.readinessListeners = new Set()
+    this.readinessTimer = null
+    this.readinessRun = null
+    this.manualSequence = 0
   }
 
   setEnabled(enabled) {
@@ -57,6 +94,7 @@ class AutoLoginService {
     this.navigation++
     this.completed = false
     this.inFlight = null
+    this.clearReadiness()
   }
 
   detachWebview() {
@@ -64,10 +102,12 @@ class AutoLoginService {
     if (this.webview) {
       for (const event of READY_EVENTS) this.webview.removeEventListener(event, this.loadListener)
       this.webview.removeEventListener('did-start-navigation', this.navigationListener)
+      this.webview.removeEventListener('did-navigate-in-page', this.inPageListener)
     }
     this.webview = null
     this.loadListener = null
     this.navigationListener = null
+    this.inPageListener = null
   }
 
   autoFillCredentials() {
@@ -91,6 +131,7 @@ class AutoLoginService {
     this.webview = webview
     this.navigationListener = event => {
       if (event.isMainFrame && !event.isInPlace) this.cancelFill()
+      else if (event.isMainFrame) this.clearReadiness()
     }
     this.loadListener = event => {
       // Some reload paths may not emit a navigation event on the element.
@@ -98,11 +139,137 @@ class AutoLoginService {
       if (event.type === 'dom-ready') this.cancelFill()
       else this.completed = false
       this.scheduleFill(webview)
+      this.refreshReadiness()
     }
+    this.inPageListener = event => { if (event.isMainFrame) this.refreshReadiness() }
     webview.addEventListener('did-start-navigation', this.navigationListener)
+    webview.addEventListener('did-navigate-in-page', this.inPageListener)
     for (const event of READY_EVENTS) webview.addEventListener(event, this.loadListener)
     // Also handle enabling while the login page is already open.
     this.scheduleFill(webview)
+    this.refreshReadiness()
+  }
+
+  publishReadiness(ready) {
+    if (this.manualReady === ready) return
+    this.manualReady = ready
+    for (const listener of [...this.readinessListeners]) {
+      try { listener(ready) } catch (_) { /* panel failure must not affect service */ }
+    }
+  }
+
+  clearReadiness() {
+    if (this.readinessTimer !== null) clearTimeout(this.readinessTimer)
+    this.readinessTimer = null
+    this.readinessRun = null
+    this.publishReadiness(false)
+  }
+
+  subscribeManualReadiness(listener) {
+    this.readinessListeners.add(listener)
+    listener(this.manualReady)
+    this.refreshReadiness()
+    return () => {
+      this.readinessListeners.delete(listener)
+      if (!this.readinessListeners.size) this.clearReadiness()
+    }
+  }
+
+  validTarget(webview) {
+    return !!(this.hasInitialized && webview && webview === this.webview &&
+      webview.isConnected && (typeof document === 'undefined' || document.querySelector(WEBVIEW) === webview) &&
+      isAutofillEnabled() && isLoginURL(webview.getURL()) && !webview.isLoading())
+  }
+
+  async refreshReadiness(attempt = 0) {
+    if (!this.readinessListeners.size || this.readinessRun) return
+    if (this.readinessTimer !== null) clearTimeout(this.readinessTimer)
+    this.readinessTimer = null
+    const webview = this.webview
+    try { if (!this.validTarget(webview)) { this.publishReadiness(false); return } }
+    catch (_) { this.publishReadiness(false); return }
+    const run = {}
+    const navigation = this.navigation
+    const generation = this.generation
+    this.readinessRun = run
+    let result = 'not-ready'
+    try {
+      result = await probeGuest(webview, `(() => { ${guestValidation()} return 'ready'; })()`)
+    } catch (_) { /* never log guest errors */ }
+    if (this.readinessRun !== run) return
+    this.readinessRun = null
+    try {
+      if (this.navigation !== navigation || this.generation !== generation || !this.validTarget(webview)) {
+        this.publishReadiness(false)
+        return
+      }
+    } catch (_) { this.publishReadiness(false); return }
+    this.publishReadiness(result === 'ready')
+    if (result === 'not-ready' && attempt + 1 < RETRY_DELAYS.length && this.readinessListeners.size) {
+      this.readinessTimer = setTimeout(() => this.refreshReadiness(attempt + 1), RETRY_DELAYS[attempt])
+    }
+  }
+
+  // One explicit request; never retry credential injection automatically. The
+  // panel passes its list snapshot and lifecycle guard, not raw credentials.
+  async fillSelectedAccount(id, listToken, callerActive = () => true) {
+    const webview = this.webview
+    if (this.inFlight) return 'busy'
+    const run = {}
+    const generation = this.generation
+    const navigation = this.navigation
+    this.inFlight = run
+    const active = () => this.inFlight === run && generation === this.generation &&
+      navigation === this.navigation && callerActive() && this.validTarget(webview)
+    try {
+      if (!active()) return 'not-ready'
+      if (!isCredentialSnapshotCurrent(listToken)) return 'account-changed'
+      // Bind the operation to this document. A same-URL reload loses this marker.
+      const challenge = this.activation + ':manual:' + (++this.manualSequence)
+      const preflight = await probeGuest(webview, `(() => {
+        ${guestValidation()}
+        document[Symbol.for('poi-plugin-auto-login.manual')] = ${JSON.stringify(challenge)};
+        return 'ready';
+      })()`)
+      if (!active()) return 'cancelled'
+      if (preflight !== 'ready') { this.publishReadiness(false); this.refreshReadiness(); return 'not-ready' }
+      if (!isCredentialSnapshotCurrent(listToken)) return 'account-changed'
+      const credentials = await getAccount(id, active)
+      if (!active()) return 'cancelled'
+      if (!isCredentialSnapshotCurrent(listToken) || !isCredentialSnapshotCurrent(credentials.token)) return 'account-changed'
+      const { username, password } = credentials
+      if (typeof username !== 'string' || !username || typeof password !== 'string' || !password) return 'credentials-unavailable'
+      // A manual request takes priority over a scheduled automatic attempt.
+      // Do not cancel a native injection already in flight (blocked above).
+      if (this.fillTimer !== null) clearTimeout(this.fillTimer)
+      this.fillTimer = null
+      const result = await webview.executeJavaScript(`(() => {
+        ${guestValidation()}
+        const manual = Symbol.for('poi-plugin-auto-login.manual');
+        if (document[manual] !== ${JSON.stringify(challenge)}) return 'rejected';
+        delete document[manual];
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        // Mark before events so the automatic service cannot refill this document.
+        document[Symbol.for('poi-plugin-auto-login.autofill')] = ${JSON.stringify(this.activation)};
+        setter.call(login, ${JSON.stringify(username)});
+        setter.call(pass, ${JSON.stringify(password)});
+        for (const input of [login, pass]) {
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        return 'filled';
+      })()`)
+      if (!active()) return 'cancelled'
+      if (result === 'filled') { this.completed = true; return 'filled' }
+      this.publishReadiness(false)
+      this.refreshReadiness()
+      return 'not-ready'
+    } catch (_) {
+      // Never log the exception or injected script.
+      return 'failed'
+    } finally {
+      if (this.inFlight === run) this.inFlight = null
+    }
   }
 
   scheduleFill(webview, attempt = 0) {
@@ -148,23 +315,11 @@ class AutoLoginService {
         if (typeof username !== 'string' || !username ||
             typeof password !== 'string' || !password) return
         result = await webview.executeJavaScript(`(() => {
-          const origin = ${JSON.stringify(ORIGIN)};
-          const loginPath = ${JSON.stringify(LOGIN_PATH)};
-          const authPath = ${JSON.stringify(AUTH_PATH)};
-          if (location.origin !== origin || !(location.pathname === loginPath ||
-              location.pathname === loginPath + '/' ||
-              location.pathname.startsWith(loginPath + '/=/'))) return 'rejected';
+          ${guestValidation(`
           const marker = Symbol.for('poi-plugin-auto-login.autofill');
           const activation = ${JSON.stringify(this.activation)};
           if (document[marker] === activation) return 'already-filled';
-          const login = document.querySelector('input#login_id[name="login_id"][type="email"]');
-          const pass = document.querySelector('input#password[name="password"][type="password"]');
-          if (!login || !pass) return 'not-ready';
-          if (!login.form || login.form !== pass.form) return 'rejected';
-          const form = login.form;
-          const action = new URL(form.action);
-          if (action.origin !== origin || action.pathname !== authPath ||
-              form.method.toLowerCase() !== 'post') return 'rejected';
+          `)}
           const username = ${JSON.stringify(username)};
           const password = ${JSON.stringify(password)};
           if ((login.value && login.value !== username) || pass.value) {
@@ -190,6 +345,7 @@ class AutoLoginService {
       if (this.inFlight === run) this.inFlight = null
     }
     if (!this.hasInitialized || generation !== this.generation || navigation !== this.navigation || webview !== this.webview) return
+    this.refreshReadiness()
     if (result === 'filled' || result === 'already-filled' || result === 'existing-values' || result === 'rejected') {
       this.completed = true
       if (result === 'filled') console.log('[auto-login] Login form filled')

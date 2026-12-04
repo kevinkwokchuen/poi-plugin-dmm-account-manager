@@ -65,5 +65,18 @@
   "Logged-in account": "当前登录账号",
   "Account saved.": "账号已保存。",
   "Active account updated. DMM session unchanged.": "已更新自动填充账号，DMM 登录会话未改变。",
-  "Account deleted.": "账号已删除。"
+  "Account deleted.": "账号已删除。",
+  "Show usernames": "显示用户名",
+  "Fill login form": "填充登录表单",
+  "Login form filled. Click the DMM login button manually.": "已填充登录表单。请手动点击 DMM 登录按钮。",
+  "Autofill is busy. Try again.": "自动填充正在运行，请重试。",
+  "Accounts changed. Reload accounts and try again.": "账号列表已更改，请重新加载后重试。",
+  "Selected account has incomplete credentials.": "所选账号的凭据不完整。",
+  "Validated DMM login form unavailable.": "没有可用且已验证的 DMM 登录表单。",
+  "Unable to fill login form. Check the page and try again.": "无法填充登录表单，请检查页面后重试。",
+  "Autofill service disabled.": "自动填充服务已禁用。",
+  "Open the main poi plugin panel to fill the login form.": "请在 poi 主窗口的插件面板中填充登录表单。",
+  "DMM login form available. Fill replaces both fields.": "DMM 登录表单可用。填充将替换两个输入框。",
+  "Waiting for validated DMM login form.": "等待已验证的 DMM 登录表单。",
+  "Fill interrupted. Check the current login form.": "填充操作已中断，请检查当前登录表单。"
 }

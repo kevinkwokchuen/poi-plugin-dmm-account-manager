@@ -275,7 +275,7 @@ export function readCredentialDraft(active = () => true) {
 export const getActiveAccount = readCredentialDraft
 export const listAccounts = (active = () => true) => read(vault => accounts.list(vault), active)
 // Account management actions can validate the exact list the user reviewed.
-export const readAccountList = (active = () => true) => read((vault, token) => ({ accounts: accounts.list(vault), token }), active)
+export const readAccountList = (active = () => true, reveal = false) => read((vault, token) => ({ accounts: accounts.list(vault, reveal === true), token }), active)
 export const getAccount = (id, active = () => true) => read((vault, token) => ({ ...accounts.account(vault, id), token }), active)
 
 function change(operation, active, token) {
