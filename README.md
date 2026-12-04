@@ -8,6 +8,8 @@ A plugin for [poi](https://github.com/poooi/poi) that automatically fills DMM lo
 - Compact Blueprint account manager: add, edit, delete, select and designate the active account
 - Partially masks usernames, with an optional temporary Show usernames switch
 - Explicitly fills the selected account on a validated DMM login page, without changing the active account or submitting the form
+- Synchronizes account lists across panels and offers contextual Retry on storage errors
+- Last filled badge records the most recent successful automatic or manual fill in memory, not authenticated identity
 - Shows/hides password only in the account editor
 - Multi-language support (English and Chinese)
 - React-aware form handling to work with modern websites
@@ -20,12 +22,12 @@ A plugin for [poi](https://github.com/poooi/poi) that automatically fills DMM lo
 4. Select an account and click Set active to designate it for future automatic autofill. Selecting an account alone does not switch accounts.
 5. Enable the plugin
 6. When you open the game and encounter the DMM login page, credentials will be filled automatically
-7. To fill a different saved account, select it in the panel and click Fill login form. The service must be enabled and the DMM login form must pass validation; this explicitly replaces both fields without changing the active account.
+7. To fill a different saved account, select it in the panel and click Fill login form. The plugin must be enabled and the DMM login form must pass validation; the Autofill toggle controls automatic population only. This explicitly replaces both fields without changing the active account.
 8. Click the login button manually to complete the login process
 
 ## Security Considerations
 
-- Stage 3B R2 development build: username and password are stored together in an encrypted, versioned credential record using Electron asynchronous safeStorage. This build targets poi 12.0.1 / Electron 44.
+- Stage 3B R3 development build: username and password are stored together in an encrypted, versioned credential record using Electron asynchronous safeStorage. This build targets poi 12.0.1 / Electron 44.
 - Existing plaintext settings are migrated after an encryption/decryption check. If secure storage fails, the plugin does not use plaintext for autofill; previously saved plaintext may remain until migration succeeds.
 - Existing backups or copies of poi configuration are not encrypted retroactively. The encrypted record may not be recoverable on another machine/account.
 - Encryption at rest does not protect credentials against malicious code running under the same Windows account or within poi.
@@ -41,6 +43,6 @@ A plugin for [poi](https://github.com/poooi/poi) that automatically fills DMM lo
 
 MIT
 
-### Stage 3B R2 development candidate
+### Stage 3B R3 development candidate
 
-Uses the accepted Stage 3A R3 V2 schema and encryption envelope unchanged. See `STAGE-3B-R2.md` for installation, acceptance and rollback. Manual fill and username visibility are available inside the plugin panel only. No webpage UI, navigation or session switching is introduced. The same compact layout is used in normal and detached panels. This is an unreleased candidate; do not publish to npm.
+Uses the accepted Stage 3A R3 V2 schema and encryption envelope unchanged. See `STAGE-3B-R3.md` for installation, acceptance and rollback. Manual fill and username visibility are available inside the plugin panel only. No webpage UI, navigation or session switching is introduced. The same compact layout is used in normal and detached panels. This is an unreleased candidate; do not publish to npm.

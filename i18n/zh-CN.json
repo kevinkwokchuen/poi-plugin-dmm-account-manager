@@ -78,5 +78,14 @@
   "Open the main poi plugin panel to fill the login form.": "请在 poi 主窗口的插件面板中填充登录表单。",
   "DMM login form available. Fill replaces both fields.": "DMM 登录表单可用。填充将替换两个输入框。",
   "Waiting for validated DMM login form.": "等待已验证的 DMM 登录表单。",
-  "Fill interrupted. Check the current login form.": "填充操作已中断，请检查当前登录表单。"
+  "Fill interrupted. Check the current login form.": "填充操作已中断，请检查当前登录表单。",
+  "Autofill": "自动填充",
+  "Retry": "重试",
+  "Retry if the problem persists.": "如果问题仍然存在，请重试。",
+  "Accounts changed. Review the updated list and try again.": "账号已变更。请检查更新后的列表并重试。",
+  "Last filled account": "上次填充的账号",
+  "Last filled account does not verify the current DMM login.": "上次填充的账号不代表当前 DMM 登录身份已得到验证。",
+  "Check login form": "检查登录表单",
+  "Last filled": "上次填充",
+  "Last filled marks the most recent successful plugin fill, not a verified DMM login.": "上次填充仅表示插件最近一次成功填充的账号，并不代表已验证的 DMM 登录身份。"
 }

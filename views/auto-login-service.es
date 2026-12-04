@@ -1,4 +1,4 @@
-import { getActiveAccount, getAccount, isCredentialSnapshotCurrent, storageErrorCode, isAutofillEnabled } from './credential-storage'
+import { getActiveAccount, getAccount, isCredentialSnapshotCurrent, storageErrorCode, isAutofillEnabled, readLastFilledAccount, saveLastFilledAccount } from './credential-storage'
 const ORIGIN = 'https://accounts.dmm.com'
 const LOGIN_PATH = '/service/login/password'
 const AUTH_PATH = LOGIN_PATH + '/authenticate'
@@ -63,24 +63,50 @@ class AutoLoginService {
     this.completed = false
     this.inFlight = null
     this.manualReady = false
+    this.manualCheckAvailable = false
     this.readinessListeners = new Set()
     this.readinessTimer = null
     this.readinessRun = null
     this.manualSequence = 0
+    this.autoEnabled = true
+    this.autoEpoch = 0
+    this.lastFilled = null
+    this.historyEpoch = 0
+    this.fillListeners = new Set()
   }
 
   setEnabled(enabled) {
-    if (enabled === true) this.initialize()
-    else if (this.hasInitialized) this.destroy()
+    const next = enabled === true
+    if (!this.hasInitialized) {
+      this.autoEnabled = next
+      this.initialize()
+      return
+    }
+    if (next === this.autoEnabled) return
+    this.autoEnabled = next
+    this.autoEpoch++
+    if (this.fillTimer !== null) clearTimeout(this.fillTimer)
+    this.fillTimer = null
+    if (next) {
+      this.completed = false
+      this.newActivation()
+      this.scheduleFill(this.webview)
+    }
+    this.refreshReadiness()
+  }
+
+  newActivation() {
+    this.activation = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)
   }
 
   initialize() {
     if (this.hasInitialized) return
     this.hasInitialized = true
     this.generation++
+    this.restoreLastFilled()
     // Only a new document or an explicit reactivation permits another fill.
-    this.activation = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)
-    console.log('[auto-login] Service enabled')
+    this.newActivation()
+    console.log('[auto-login] Service initialized')
     this.observer = new MutationObserver(() => {
       if (!this.webview || !this.webview.isConnected) this.autoFillCredentials()
     })
@@ -150,11 +176,12 @@ class AutoLoginService {
     this.refreshReadiness()
   }
 
-  publishReadiness(ready) {
-    if (this.manualReady === ready) return
+  publishReadiness(ready, canCheck = false) {
+    if (this.manualReady === ready && this.manualCheckAvailable === canCheck) return
     this.manualReady = ready
+    this.manualCheckAvailable = canCheck
     for (const listener of [...this.readinessListeners]) {
-      try { listener(ready) } catch (_) { /* panel failure must not affect service */ }
+      try { listener(ready, canCheck) } catch (_) { /* panel failure must not affect service */ }
     }
   }
 
@@ -167,7 +194,7 @@ class AutoLoginService {
 
   subscribeManualReadiness(listener) {
     this.readinessListeners.add(listener)
-    listener(this.manualReady)
+    listener(this.manualReady, this.manualCheckAvailable)
     this.refreshReadiness()
     return () => {
       this.readinessListeners.delete(listener)
@@ -178,7 +205,7 @@ class AutoLoginService {
   validTarget(webview) {
     return !!(this.hasInitialized && webview && webview === this.webview &&
       webview.isConnected && (typeof document === 'undefined' || document.querySelector(WEBVIEW) === webview) &&
-      isAutofillEnabled() && isLoginURL(webview.getURL()) && !webview.isLoading())
+      isLoginURL(webview.getURL()) && !webview.isLoading())
   }
 
   async refreshReadiness(attempt = 0) {
@@ -204,9 +231,59 @@ class AutoLoginService {
         return
       }
     } catch (_) { this.publishReadiness(false); return }
-    this.publishReadiness(result === 'ready')
+    this.publishReadiness(result === 'ready', true)
     if (result === 'not-ready' && attempt + 1 < RETRY_DELAYS.length && this.readinessListeners.size) {
       this.readinessTimer = setTimeout(() => this.refreshReadiness(attempt + 1), RETRY_DELAYS[attempt])
+    }
+  }
+
+  // A completed fill is local evidence only; it does not authenticate an account.
+  getLastFilledAccount() {
+    // Historical account ID, not a live vault snapshot. Renaming an account,
+    // editing another account or changing Active must not erase the last fill.
+    return this.lastFilled
+  }
+
+  publishLastFilled() {
+    const id = this.getLastFilledAccount()
+    for (const listener of [...this.fillListeners]) {
+      try { listener(id) } catch (_) { /* isolate UI */ }
+    }
+  }
+
+  subscribeLastFilled(listener) {
+    this.fillListeners.add(listener)
+    listener(this.getLastFilledAccount())
+    return () => this.fillListeners.delete(listener)
+  }
+
+  clearLastFilled() {
+    this.historyEpoch++
+    this.lastFilled = null
+    this.publishLastFilled()
+  }
+
+  async restoreLastFilled() {
+    const epoch = ++this.historyEpoch
+    const current = () => this.hasInitialized && this.historyEpoch === epoch
+    try {
+      const id = await readLastFilledAccount(current)
+      if (current()) { this.lastFilled = id; this.publishLastFilled() }
+    } catch (_) { /* no identity inference when secure storage is unavailable */ }
+  }
+
+  async recordFill(id) {
+    if (typeof id !== 'string') return
+    const epoch = ++this.historyEpoch
+    const current = () => this.hasInitialized && this.historyEpoch === epoch
+    this.lastFilled = id
+    this.publishLastFilled()
+    try {
+      // A confirmed fill remains historical evidence even if the page navigates
+      // immediately afterwards. Only a newer fill or lifecycle/mode change cancels persistence.
+      if (!await saveLastFilledAccount(id, current) && current()) this.clearLastFilled()
+    } catch (error) {
+      if (current()) console.warn('[auto-login] Last filled history not saved [' + storageErrorCode(error) + ']')
     }
   }
 
@@ -260,7 +337,7 @@ class AutoLoginService {
         return 'filled';
       })()`)
       if (!active()) return 'cancelled'
-      if (result === 'filled') { this.completed = true; return 'filled' }
+      if (result === 'filled') { this.completed = true; await this.recordFill(id); return 'filled' }
       this.publishReadiness(false)
       this.refreshReadiness()
       return 'not-ready'
@@ -273,7 +350,7 @@ class AutoLoginService {
   }
 
   scheduleFill(webview, attempt = 0) {
-    if (!this.hasInitialized || webview !== this.webview || this.completed || this.inFlight) return
+    if (!this.hasInitialized || !this.autoEnabled || !webview || webview !== this.webview || this.completed || this.inFlight) return
     if (this.fillTimer !== null) clearTimeout(this.fillTimer)
     const generation = this.generation
     const navigation = this.navigation
@@ -285,12 +362,13 @@ class AutoLoginService {
   }
 
   async fillLoginForm(webview, attempt) {
-    if (!this.hasInitialized || webview !== this.webview || this.completed || this.inFlight) return
+    if (!this.hasInitialized || !this.autoEnabled || !webview || webview !== this.webview || this.completed || this.inFlight) return
     const generation = this.generation
     const navigation = this.navigation
     const run = {}
+    const autoEpoch = this.autoEpoch
     this.inFlight = run
-    const active = () => this.hasInitialized && generation === this.generation &&
+    const active = () => this.hasInitialized && this.autoEnabled && autoEpoch === this.autoEpoch && generation === this.generation &&
       navigation === this.navigation && webview === this.webview && this.inFlight === run
     let result = 'not-ready'
     try {
@@ -338,14 +416,21 @@ class AutoLoginService {
           // Leave DMM's remember-me checkbox and submission entirely to the user.
           return 'filled';
         })()`)
+        if (result === 'filled' && active()) await this.recordFill(credentials.id)
       }
     } catch (_) {
       // Never log errors containing injected source, URLs or credentials.
     } finally {
-      if (this.inFlight === run) this.inFlight = null
+      if (this.inFlight === run) {
+        this.inFlight = null
+        if (autoEpoch !== this.autoEpoch && this.autoEnabled && navigation === this.navigation &&
+            generation === this.generation) this.scheduleFill(webview)
+      }
     }
     if (!this.hasInitialized || generation !== this.generation || navigation !== this.navigation || webview !== this.webview) return
     this.refreshReadiness()
+    if (autoEpoch !== this.autoEpoch) return
+    if (!this.autoEnabled) return
     if (result === 'filled' || result === 'already-filled' || result === 'existing-values' || result === 'rejected') {
       this.completed = true
       if (result === 'filled') console.log('[auto-login] Login form filled')
@@ -365,6 +450,9 @@ class AutoLoginService {
     if (this.observer) this.observer.disconnect()
     this.observer = null
     this.detachWebview()
+    this.clearLastFilled()
+    this.readinessListeners.clear()
+    this.fillListeners.clear()
     console.log('[auto-login] Service disabled')
   }
 }

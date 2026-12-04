@@ -143,6 +143,12 @@ async function decode(value, api) {
     ids.add(entry.id)
   }
   if (data.activeAccountId !== null && !ids.has(data.activeAccountId)) fail('RECORD_INVALID')
+  // Optional V2 metadata. Old V2 vaults have no history. Never infer from Active.
+  if (data.lastFilledAccountId !== undefined && !ids.has(data.lastFilledAccountId)) {
+    // An older V2 build may delete an account without clearing this metadata.
+    delete data.lastFilledAccountId
+    rewrite = true
+  }
   return { vault: data, rewrite }
 }
 
@@ -206,6 +212,16 @@ let modeGeneration = 0
 let sessionRevision = 0
 const draftTokens = new WeakMap()
 const modeListeners = new Set()
+const accountListeners = new Set()
+export function subscribeAccountChanges(listener) {
+  accountListeners.add(listener)
+  return () => accountListeners.delete(listener)
+}
+function notifyAccountChanges() {
+  for (const listener of [...accountListeners]) {
+    try { listener() } catch (_) { /* isolate UI from storage */ }
+  }
+}
 // Panels in poi's main-renderer portals share the same session mode. Invalidate
 // open drafts on mode changes and unload, not just on the next attempted save.
 export function subscribeStorageMode(listener) {
@@ -272,7 +288,7 @@ export function readCredentials(active = () => true) {
 export function readCredentialDraft(active = () => true) {
   return read((vault, token) => ({ ...accounts.activeCredentials(vault), token }), active)
 }
-export const getActiveAccount = readCredentialDraft
+export const getActiveAccount = (active = () => true) => read((vault, token) => ({ ...accounts.activeCredentials(vault), id: vault.activeAccountId, token }), active)
 export const listAccounts = (active = () => true) => read(vault => accounts.list(vault), active)
 // Account management actions can validate the exact list the user reviewed.
 export const readAccountList = (active = () => true, reveal = false) => read((vault, token) => ({ accounts: accounts.list(vault, reveal === true), token }), active)
@@ -286,6 +302,7 @@ function change(operation, active, token) {
     if (sessionMode) {
       const result = operation(sessionVault)
       sessionRevision++
+      notifyAccountChanges()
       return { result, token: tokenFor(null) }
     }
     const api = await retryTemporary(storage, current)
@@ -296,6 +313,7 @@ function change(operation, active, token) {
     if (token !== undefined && !isCredentialSnapshotCurrent(token)) fail('CONFIG_CHANGED')
     const result = operation(vault)
     const written = await persist(vault, api, expected, current)
+    notifyAccountChanges()
     ensureActive(current)
     return { result, token: tokenFor({ vault: written }) }
   })
@@ -326,6 +344,30 @@ export const activateAccount = async (id, active = () => true, token) => (await 
 export const setActiveAccount = activateAccount
 export const updateAccount = editAccount
 export const clearActiveAccount = (active = () => true, token) => activateAccount(null, active, token)
+
+// The only persisted fill evidence is a saved account UUID, inside the same
+// encrypted vault. No credentials, login traffic or session tokens are collected.
+export const readLastFilledAccount = (active = () => true) => read(v => v.lastFilledAccountId ?? null, active)
+export function saveLastFilledAccount(id, active = () => true) {
+  const current = guard(active)
+  return enqueue(async () => {
+    ensureActive(current)
+    if (sessionMode) {
+      if (!sessionVault.accounts.some(a => a.id === id)) return false
+      sessionVault.lastFilledAccountId = id
+      return true
+    }
+    const api = await retryTemporary(storage, current)
+    const { vault, expected } = await readInternal(api, current)
+    ensureActive(current)
+    if (!vault.accounts.some(a => a.id === id)) return false
+    if (vault.lastFilledAccountId === id) return true
+    vault.lastFilledAccountId = id
+    await persist(vault, api, expected, current)
+    notifyAccountChanges()
+    return true
+  })
+}
 
 // Selection is UI state. Login identity is set only by a caller that has
 // observed a successful login; filling a form does not establish identity.

@@ -2,7 +2,7 @@ import React from 'react'
 import { Button, Callout, FormGroup, InputGroup, Switch, Tag, Divider } from '@blueprintjs/core'
 import { PLUGIN_KEY, readAccountList, getAccount, addAccount, editAccount,
   deleteAccount, setActiveAccount, selectAccount, isAutofillEnabled, storageErrorCode,
-  isSessionMode, beginSessionMode, endSessionMode, subscribeStorageMode } from './credential-storage'
+  isSessionMode, beginSessionMode, endSessionMode, subscribeStorageMode, subscribeAccountChanges, isCredentialSnapshotCurrent } from './credential-storage'
 
 const emptyDraft = () => ({ label: '', username: '', password: '' })
 const wrap = { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }
@@ -15,8 +15,10 @@ export default class AccountPanel extends React.Component {
     this.operation = null
     this.listToken = undefined
     this.editToken = undefined
+    this.refreshPending = false
+    this.refreshTimer = null
     this.state = { accounts: [], selected: null, editor: null, draft: emptyDraft(),
-      showPassword: false, showUsernames: false, manualReady: false, dirty: false, confirm: null, busy: true,
+      showPassword: false, showUsernames: false, manualReady: false, manualCheckAvailable: false, lastFilledId: null, dirty: false, confirm: null, busy: true,
       loaded: false, error: null, notice: null, sessionMode: isSessionMode(), enabled: false }
   }
 
@@ -25,6 +27,7 @@ export default class AccountPanel extends React.Component {
     this.syncEnabled()
     window.config.addListener('config.set', this.onConfig)
     this.unsubscribeMode = subscribeStorageMode(this.onModeChanged)
+    this.unsubscribeAccounts = subscribeAccountChanges(this.onAccountsChanged)
     this.bindManualReadiness()
     this.reload()
   }
@@ -36,6 +39,13 @@ export default class AccountPanel extends React.Component {
     window.config.removeListener('config.set', this.onConfig)
     if (this.unsubscribeMode) this.unsubscribeMode()
     this.unsubscribeMode = null
+    if (this.unsubscribeAccounts) this.unsubscribeAccounts()
+    this.unsubscribeAccounts = null
+    if (this.refreshTimer !== null) clearTimeout(this.refreshTimer)
+    this.refreshTimer = null
+    this.refreshPending = false
+    if (this.unsubscribeLastFilled) this.unsubscribeLastFilled()
+    this.unsubscribeLastFilled = null
     if (this.unsubscribeReadiness) this.unsubscribeReadiness()
     this.unsubscribeReadiness = null
     this.state.draft = emptyDraft()
@@ -45,16 +55,47 @@ export default class AccountPanel extends React.Component {
 
   onConfig = path => {
     if (path === `${PLUGIN_KEY}.enabled` || path === PLUGIN_KEY) this.syncEnabled()
+    if (path === `${PLUGIN_KEY}.credentialVault` || path === PLUGIN_KEY) this.onAccountsChanged()
+  }
+
+  // Account mutations and poi config events are coalesced. Do not discard an
+  // open draft or confirmation; stale snapshot checks still guard mutations.
+  onAccountsChanged = () => {
+    if (!this.mounted || !this.props.getService()) return
+    this.refreshPending = true
+    this.flushAccountRefresh()
+  }
+
+  flushAccountRefresh = () => {
+    if (!this.mounted || !this.refreshPending || this.refreshTimer !== null ||
+        this.operation || this.state.busy || this.state.editor || this.state.confirm) return
+    this.refreshTimer = setTimeout(() => {
+      this.refreshTimer = null
+      if (!this.mounted || !this.props.getService() || this.operation || this.state.busy ||
+          this.state.editor || this.state.confirm) return
+      this.refreshPending = false
+      try {
+        if (this.state.loaded && this.listToken && isCredentialSnapshotCurrent(this.listToken)) return
+      } catch (_) { /* retry through the ordinary error path */ }
+      this.reload()
+    }, 0)
   }
 
   bindManualReadiness = () => {
     if (this.unsubscribeReadiness) this.unsubscribeReadiness()
     this.unsubscribeReadiness = null
-    this.setState({ manualReady: false })
+    if (this.unsubscribeLastFilled) this.unsubscribeLastFilled()
+    this.unsubscribeLastFilled = null
+    this.setState({ manualReady: false, manualCheckAvailable: false, lastFilledId: null })
     const service = this.props.getService()
+    if (service && typeof service.subscribeLastFilled === 'function') {
+      this.unsubscribeLastFilled = service.subscribeLastFilled(id => {
+        if (this.mounted && this.props.getService() === service) this.setState({ lastFilledId: id })
+      })
+    }
     if (service && typeof service.subscribeManualReadiness === 'function') {
-      this.unsubscribeReadiness = service.subscribeManualReadiness(ready => {
-        if (this.mounted && this.props.getService() === service) this.setState({ manualReady: ready })
+      this.unsubscribeReadiness = service.subscribeManualReadiness((ready, canCheck) => {
+        if (this.mounted && this.props.getService() === service) this.setState({ manualReady: ready, manualCheckAvailable: !!canCheck })
       })
     }
   }
@@ -62,6 +103,9 @@ export default class AccountPanel extends React.Component {
   onModeChanged = () => {
     if (!this.mounted) return
     this.operation = null
+    this.refreshPending = false
+    if (this.refreshTimer !== null) clearTimeout(this.refreshTimer)
+    this.refreshTimer = null
     this.listToken = this.editToken = undefined
     this.setState({ busy: false, loaded: false, accounts: [], selected: null,
       editor: null, draft: emptyDraft(), dirty: false, showPassword: false,
@@ -88,12 +132,16 @@ export default class AccountPanel extends React.Component {
     this.setState({ busy: true, error: null, notice: null, fillMessage: null, showPassword: false })
     try { await work(active) }
     catch (error) {
-      if (active()) this.setState({ error: storageErrorCode(error), showPassword: false })
+      if (active()) {
+        const code = storageErrorCode(error)
+        if (code === 'CONFIG_CHANGED') this.refreshPending = true
+        this.setState({ error: code, showPassword: false })
+      }
     } finally {
       if (this.mounted && this.operation === token) {
         const stillCurrent = active()
         this.operation = null
-        if (stillCurrent) this.setState({ busy: false })
+        if (stillCurrent) this.setState({ busy: false }, this.flushAccountRefresh)
         else this.setState({ busy: false, loaded: false, accounts: [], selected: null, editor: null,
           draft: emptyDraft(), dirty: false, confirm: null, showPassword: false, showUsernames: false, manualReady: false, sessionMode: isSessionMode() })
       }
@@ -108,7 +156,9 @@ export default class AccountPanel extends React.Component {
     const selected = accounts.some(a => a.id === preferred) ? preferred :
       chooseDefault ? (accounts.find(a => a.active) || accounts[0])?.id || null : null
     selectAccount(selected)
-    this.setState({ accounts, selected, loaded: true, showUsernames: reveal, sessionMode: isSessionMode() })
+    const service = this.props.getService()
+    this.setState({ accounts, selected, loaded: true, showUsernames: reveal, sessionMode: isSessionMode(),
+      lastFilledId: service && typeof service.getLastFilledAccount === 'function' ? service.getLastFilledAccount() : null })
   }
 
   reload = () => {
@@ -141,7 +191,7 @@ export default class AccountPanel extends React.Component {
   }
 
   fillSelected = () => {
-    if (!this.canManage() || !this.state.enabled || !this.state.manualReady || !this.state.selected || !this.listToken) return
+    if (!this.canManage() || !this.state.manualReady || !this.state.selected || !this.listToken) return
     const service = this.props.getService()
     if (!service || typeof service.fillSelectedAccount !== 'function') return
     const id = this.state.selected
@@ -150,8 +200,10 @@ export default class AccountPanel extends React.Component {
       const result = await service.fillSelectedAccount(id, token, () => active() && this.state.selected === id && this.props.getService() === service)
       if (!active()) return
       if (result === 'filled') this.setState({ notice: 'Login form filled. Click the DMM login button manually.' })
-      else this.setState({ fillMessage: result === 'busy' ? 'Autofill is busy. Try again.' :
-        result === 'account-changed' ? 'Accounts changed. Reload accounts and try again.' :
+      else if (result === 'account-changed') {
+        await this.refreshList(active, id)
+        if (active()) this.setState({ fillMessage: 'Accounts changed. Review the updated list and try again.' })
+      } else this.setState({ fillMessage: result === 'busy' ? 'Autofill is busy. Try again.' :
         result === 'credentials-unavailable' ? 'Selected account has incomplete credentials.' :
         result === 'not-ready' ? 'Validated DMM login form unavailable.' :
         result === 'cancelled' ? 'Fill interrupted. Check the current login form.' : 'Unable to fill login form. Check the page and try again.' })
@@ -194,7 +246,7 @@ export default class AccountPanel extends React.Component {
 
   resetEditor = () => {
     this.editToken = undefined
-    this.setState({ editor: null, draft: emptyDraft(), dirty: false, showPassword: false, confirm: null, error: null })
+    this.setState({ editor: null, draft: emptyDraft(), dirty: false, showPassword: false, confirm: null, error: null }, this.flushAccountRefresh)
   }
 
   cancelEdit = () => {
@@ -289,21 +341,17 @@ export default class AccountPanel extends React.Component {
   render() {
     const { t } = this.props
     const { accounts, selected, editor, draft, dirty, showPassword, confirm, busy, loaded,
-      error, notice, sessionMode, enabled, showUsernames, manualReady, fillMessage } = this.state
+      error, notice, sessionMode, enabled, showUsernames, manualReady, manualCheckAvailable, fillMessage, lastFilledId } = this.state
     const account = accounts.find(a => a.id === selected)
     const active = accounts.find(a => a.active)
     const locked = busy || !loaded || !!editor || !!confirm
     const deleting = confirm?.kind === 'delete' && accounts.find(a => a.id === confirm.id)
     return <div style={{ padding: 10, minWidth: 0, overflowWrap: 'anywhere', paddingBottom: 40 }}>
       <h4 style={{ margin: '0 0 12px' }}>{t('DMM Account Manager')}</h4>
-      <Switch checked={enabled} disabled={busy} onChange={this.toggleEnabled} label={t('Automatic autofill')} />
-      <div style={{ ...wrap, marginBottom: 10 }}>
-        <Tag minimal intent={sessionMode ? 'warning' : loaded ? 'success' : 'none'}>{t(sessionMode ? 'Session-only storage' : loaded ? 'Encrypted storage' : 'Encrypted storage unavailable')}</Tag>
-        <Button small minimal disabled={busy || !!editor || !!confirm} onClick={this.reload} icon="refresh">{t('Reload accounts')}</Button>
-      </div>
+      <Switch checked={enabled} disabled={busy} onChange={this.toggleEnabled} label={t('Autofill')} />
       {sessionMode && <Callout intent="warning">{t('Session-only mode: credentials are held in memory until plugin unload or poi exit. The existing disk vault is not changed.')}</Callout>}
       {busy && <Callout>{t('Accessing secure credential storage...')}</Callout>}
-      {error && <Callout intent="danger">{t('Account operation failed.')} ({error}) {editor ? t('Your edits are retained.') : t('Reload accounts before retrying if the vault changed.')}</Callout>}
+      {error && <Callout intent="danger">{t('Account operation failed.')} ({error}) {editor ? t('Your edits are retained.') : t('Retry if the problem persists.')} {!editor && !confirm && <Button small disabled={busy} icon="refresh" onClick={this.reload}>{t('Retry')}</Button>}</Callout>}
       {notice && <Callout intent="success">{t(notice)}</Callout>}
       {fillMessage && <Callout intent="warning">{t(fillMessage)}</Callout>}
       <Divider />
@@ -317,17 +365,19 @@ export default class AccountPanel extends React.Component {
           <span style={{ display: 'block', textAlign: 'left', minWidth: 0, overflowWrap: 'anywhere' }}>
             <strong>{item.label}</strong>{' '}{item.active && <Tag minimal intent="success">{t('Active')}</Tag>}
             {item.id === selected && <Tag minimal>{t('Selected')}</Tag>}
+            {item.id === lastFilledId && <Tag minimal intent="primary">{t('Last filled')}</Tag>}
             <span style={{ display: 'block', opacity: 0.8 }}>{(showUsernames ? item.username : item.maskedUsername) || t('Username not set')}</span>
           </span>
         </Button>)}
       </div>
       {!editor && <div style={wrap}>
-        <Button small intent="primary" disabled={locked || !account || !enabled || !manualReady || !this.props.getService()} onClick={this.fillSelected}>{t('Fill login form')}</Button>
+        <Button small intent="primary" disabled={locked || !account || !manualReady || !this.props.getService()} onClick={this.fillSelected}>{t('Fill login form')}</Button>
         <Button small disabled={locked || !account} onClick={this.activate}>{t(account?.active ? 'Clear active' : 'Set active')}</Button>
         <Button small icon="edit" disabled={locked || !account} onClick={this.startEdit}>{t('Edit')}</Button>
         <Button small icon="trash" intent="danger" disabled={locked || !account} onClick={this.requestDelete}>{t('Delete')}</Button>
       </div>}
-      {!editor && <p style={{ marginTop: 6, opacity: 0.8 }}>{t(!enabled ? 'Autofill service disabled.' : !this.props.getService() ? 'Open the main poi plugin panel to fill the login form.' : manualReady ? 'DMM login form available. Fill replaces both fields.' : 'Waiting for validated DMM login form.')}</p>}
+      {!editor && <p style={{ marginTop: 6, opacity: 0.8 }}>{t(!this.props.getService() ? 'Open the main poi plugin panel to fill the login form.' : manualReady ? 'DMM login form available. Fill replaces both fields.' : 'Waiting for validated DMM login form.')}</p>}
+      {!editor && !manualReady && manualCheckAvailable && <Button small minimal disabled={busy || !!confirm} onClick={() => this.props.getService()?.refreshReadiness()}>{t('Check login form')}</Button>}
       {editor && <div style={{ marginTop: 12 }}>
         <Divider /><h5>{t(editor.kind === 'add' ? 'Add account' : 'Edit account')}</h5>
         {['label','username','password'].map(field => <FormGroup key={field} label={t(field === 'label' ? 'Account label' : field === 'username' ? 'Username' : 'Password')}>
@@ -343,11 +393,11 @@ export default class AccountPanel extends React.Component {
       {confirm && <Callout intent="warning" style={{ marginTop: 10 }}>
         {confirm.kind === 'delete' ? <><strong>{t('Delete account?')} {deleting?.label}</strong><p>{t('Your current DMM session will not be affected.')}{deleting?.active && ' ' + t('Automatic autofill will have no active account.')}</p></> :
           <p>{t(confirm.kind === 'discard' ? 'Discard unsaved changes?' : confirm.kind === 'end-session' ? 'End session mode? All temporary accounts will be discarded.' : 'Enable session-only mode? A separate empty temporary account list will be used.')}</p>}
-        <div style={wrap}><Button small intent="warning" disabled={busy} onClick={this.confirmAction}>{t('Confirm')}</Button><Button small disabled={busy} onClick={() => this.setState({ confirm: null })}>{t('Cancel')}</Button></div>
+        <div style={wrap}><Button small intent="warning" disabled={busy} onClick={this.confirmAction}>{t('Confirm')}</Button><Button small disabled={busy} onClick={() => this.setState({ confirm: null }, this.flushAccountRefresh)}>{t('Cancel')}</Button></div>
       </Callout>}
       <Divider />
       <p>{t('Active autofill account')}: <strong>{loaded ? active?.label || t('None') : t('Unknown')}</strong></p>
-      <p>{t('Logged-in account')}: {t('Unknown')}</p>
+      <p style={{ opacity: 0.8 }}>{t('Last filled marks the most recent successful plugin fill, not a verified DMM login.')}</p>
       <Button small disabled={busy || !!editor || !!confirm || !this.props.getService()} onClick={this.requestMode}>{t(sessionMode ? 'End session mode and reload vault' : 'Enable session-only mode')}</Button>
       {!this.props.getService() && <p>{t('Open settings in the main poi window to use session mode.')}</p>}
       <p style={{ marginTop: 12, opacity: 0.8 }}>{t('Manual login button click is required for security')}</p>

@@ -33,6 +33,7 @@ function remove(vault, id) {
   const entry = account(vault, id)
   vault.accounts.splice(vault.accounts.indexOf(entry), 1)
   if (vault.activeAccountId === id) activate(vault, null)
+  if (vault.lastFilledAccountId === id) delete vault.lastFilledAccountId
 }
 function activeCredentials(vault) {
   return vault.activeAccountId === null ? { username: '', password: '' } : credentials(account(vault, vault.activeAccountId))

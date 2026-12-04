@@ -125,7 +125,7 @@ async function run(){
    const h=harness({[vault]:pack(a),[key+'enabled']:true});
    if(session){h.beginSessionMode();await h.addAccount(a)}
    const id=await h.addAccount({...b,label:'Second'});
-   const list=await h.readAccountList();
+   let list=await h.readAccountList();
    const controls={enabled:true,reads:0,scripts:[],loading:false,connected:true,url:'https://accounts.dmm.com/service/login/password',caller:true};
    let guest=manualGuest();
    const S=load('views/auto-login-service.es',{'./credential-storage':{...h,isAutofillEnabled:()=>controls.enabled,
@@ -135,7 +135,7 @@ async function run(){
      executeJavaScript:async source=>{controls.scripts.push(source);return guest.execute(source)},removeEventListener(){}};
    service.hasInitialized=true;service.activation='test-activation';service.webview=webview;
    return {h,id,list,controls,service,webview,get guest(){return guest},reloadGuest(){guest=manualGuest()},
-     fill:()=>service.fillSelectedAccount(id,list.token,()=>controls.caller)};
+     fill:async()=>{const result=await service.fillSelectedAccount(id,list.token,()=>controls.caller);if(result==='filled')list=await h.readAccountList();return result}};
  }
  await test('improved masking differentiates accounts and conceals short usernames',async()=>{
    const v=require('../views/account-vault.cjs');const data=v.emptyVault();
@@ -156,7 +156,7 @@ async function run(){
    assert.deepEqual(x.guest.login.events,['input','change']);assert.deepEqual(x.guest.pass.events,['input','change']);
    assert.equal(x.guest.form.submits,0);assert.equal(x.guest.remember.checked,true);assert.equal(x.controls.reads,1);
    assert.ok(!x.controls.scripts[0].includes(b.username));assert.ok(!x.controls.scripts[0].includes(b.password));
-   assert.ok(!x.controls.scripts[1].includes(a.username));assert.equal(x.h.main[vault],original);
+   assert.ok(!x.controls.scripts[1].includes(a.username));assert.notEqual(x.h.main[vault],original);assert.equal(await x.h.readLastFilledAccount(),x.id);
    equal(await x.h.readCredentials(),a);assert.equal(x.h.getRuntimeAccountState().loggedInAccountId,null);
    x.guest.login.value='';x.guest.pass.value='';x.service.completed=false;await x.service.fillLoginForm(x.webview,0);
    assert.equal(x.guest.login.value,'');assert.equal(x.guest.pass.value,'');
@@ -166,8 +166,8 @@ async function run(){
    const x=await manualHarness();await x.h.editAccount(x.id,{...a,password:'quote\'"\\\n${literal}'});const list=await x.h.readAccountList();
    x.guest.remember.checked=false;assert.equal(await x.service.fillSelectedAccount(x.id,list.token),'filled');assert.equal(x.guest.pass.value,'quote\'"\\\n${literal}');assert.equal(x.guest.remember.checked,false);x.service.destroy();
  });
- await test('manual fill refuses wrong URL, disabled service, loading or disconnected webview before reading credentials',async()=>{
-   for(const change of [c=>c.url='https://accounts.dmm.com.example.invalid/service/login/password',c=>c.url='https://accounts.dmm.com/other',c=>c.enabled=false,c=>c.loading=true,c=>c.connected=false,c=>c.caller=false]){
+ await test('manual fill refuses wrong URL, unloaded service, loading or disconnected webview before reading credentials',async()=>{
+   for(const change of [c=>c.url='https://accounts.dmm.com.example.invalid/service/login/password',c=>c.url='https://accounts.dmm.com/other',c=>c.loading=true,c=>c.connected=false,c=>c.caller=false]){
      const x=await manualHarness();change(x.controls);assert.equal(await x.fill(),'not-ready');assert.equal(x.controls.reads,0);assert.equal(x.controls.scripts.length,0);x.service.destroy();
    }
  });
@@ -182,8 +182,8 @@ async function run(){
  await test('manual fill refuses an account changed during credential retrieval',async()=>{
    const x=await manualHarness();x.controls.gate=deferred();const pending=x.fill();await tick();await x.h.editAccount(x.id,a);x.controls.gate.resolve();assert.equal(await pending,'account-changed');assert.equal(x.controls.scripts.length,1);assert.equal(x.guest.login.value,'old@example.invalid');x.service.destroy();
  });
- await test('manual fill cancels pending reads on navigation, disable, unload, panel close or webview replacement',async()=>{
-   for(const change of [x=>x.service.cancelFill(),x=>x.controls.enabled=false,x=>x.service.destroy(),x=>x.controls.caller=false,x=>x.controls.connected=false,x=>x.controls.url='https://example.invalid/']){
+ await test('manual fill cancels pending reads on navigation, unload, panel close or webview replacement',async()=>{
+   for(const change of [x=>x.service.cancelFill(),x=>x.service.destroy(),x=>x.controls.caller=false,x=>x.controls.connected=false,x=>x.controls.url='https://example.invalid/']){
      const x=await manualHarness();x.controls.gate=deferred();const pending=x.fill();await tick();assert.equal(x.controls.reads,1);change(x);x.controls.gate.resolve();const result=await pending;assert.notEqual(result,'filled');assert.equal(x.controls.scripts.length,1);assert.equal(x.guest.login.value,'old@example.invalid');x.service.destroy();
    }
  });
@@ -214,11 +214,102 @@ async function run(){
    h.controls.failDecrypt=true;await panel.toggleUsernames();assert.equal(panel.state.showUsernames,false);assert.equal(panel.state.accounts[0].username,undefined);assert.ok(!JSON.stringify(panel.render()).includes(a.username));h.controls.failDecrypt=false;
    await panel.toggleUsernames();h.beginSessionMode();await tick();assert.equal(panel.state.showUsernames,false);assert.equal(panel.state.accounts.length,0);h.endSessionMode();await tick();await panel.toggleUsernames();panel.componentWillUnmount();assert.equal(panel.state.showUsernames,false);assert.equal(panel.state.accounts.length,0);
  });
- await test('panel sends selected account ID and snapshot, never password, only with enabled service and ready form',async()=>{
+ await test('panel sends selected account ID and snapshot, never password, only with live service and ready form',async()=>{
    const {panel,h}=ui();const service=panel.props.getService();let ready, calls=[];service.subscribeManualReadiness=fn=>{ready=fn;fn(false);return ()=>{ready=null}};service.fillSelectedAccount=async(id,token,active)=>{assert.ok(active());assert.ok(h.isCredentialSnapshotCurrent(token));calls.push(id);return 'filled'};
    panel.componentDidMount();await tick();const first=panel.state.selected;const second=await h.addAccount(b);await panel.reload();panel.choose(second);
-   await panel.fillSelected();assert.equal(calls.length,0);ready(true);panel.setState({enabled:false});await panel.fillSelected();assert.equal(calls.length,0);panel.setState({enabled:true});await panel.fillSelected();assert.deepEqual(calls,[second]);assert.equal(panel.state.notice,'Login form filled. Click the DMM login button manually.');assert.equal((await h.listAccounts()).find(a=>a.active).id,first);panel.componentWillUnmount();assert.equal(ready,null);
+   await panel.fillSelected();assert.equal(calls.length,0);ready(true);panel.setState({enabled:false});await panel.fillSelected();assert.deepEqual(calls,[second]);panel.setState({enabled:true});await panel.fillSelected();assert.deepEqual(calls,[second,second]);assert.equal(panel.state.notice,'Login form filled. Click the DMM login button manually.');assert.equal((await h.listAccounts()).find(a=>a.active).id,first);panel.componentWillUnmount();assert.equal(ready,null);
  });
 
+ await test('manual fill remains available with automatic autofill off',async()=>{
+   const x=await manualHarness();x.controls.enabled=false;x.service.setEnabled(false);
+   assert.equal(x.service.hasInitialized,true);assert.equal(x.service.autoEnabled,false);
+   const readiness=[];x.service.subscribeManualReadiness(v=>readiness.push(v));await tick();assert.deepEqual(readiness,[false,true]);
+   const before=x.controls.scripts.length;await x.service.fillLoginForm(x.webview,0);assert.equal(x.controls.scripts.length,before);
+   assert.equal(await x.fill(),'filled');assert.equal(x.guest.login.value,b.username);assert.equal(x.service.getLastFilledAccount(),x.id);
+   x.service.destroy();assert.equal(x.service.getLastFilledAccount(),null);assert.equal(await x.fill(),'not-ready');
+ });
+ await test('automatic toggle cancels pending automatic fill but does not cancel explicit manual request',async()=>{
+   const h=svc();const p=h.service.fillLoginForm(h.webview,0);h.disable();h.service.setEnabled(false);h.gate.resolve(a);await p;assert.equal(h.count(),0);assert.equal(h.service.hasInitialized,true);h.service.destroy();
+   const x=await manualHarness();x.controls.gate=deferred();const pending=x.fill();await tick();x.controls.enabled=false;x.service.setEnabled(false);x.controls.gate.resolve();assert.equal(await pending,'filled');x.service.destroy();
+ });
+ await test('last filled account is evidence of fill only, never authentication',async()=>{
+   const x=await manualHarness();const updates=[];const off=x.service.subscribeLastFilled(v=>updates.push(v));
+   assert.equal(await x.fill(),'filled');assert.deepEqual(updates,[null,x.id]);assert.equal(x.h.getRuntimeAccountState().loggedInAccountId,null);
+   x.service.cancelFill();assert.equal(x.service.getLastFilledAccount(),x.id);
+   await x.h.editAccount(x.id,{...b,label:'Renamed'});await x.h.setActiveAccount(x.id);assert.equal(x.service.getLastFilledAccount(),x.id);x.service.publishLastFilled();assert.equal(updates.at(-1),x.id);
+   off();x.service.destroy();assert.equal(x.service.fillListeners.size,0);
+ });
+ await test('automatic fill records active account only after confirmed guest fill',async()=>{
+   const x=await manualHarness();x.guest.login.value='';x.guest.pass.value='';const active=(await x.h.listAccounts()).find(a=>a.active).id;
+   await x.service.fillLoginForm(x.webview,0);assert.equal(x.service.getLastFilledAccount(),active);assert.equal(x.h.getRuntimeAccountState().loggedInAccountId,null);assert.equal(x.guest.login.value,a.username);x.service.destroy();
+ });
+ await test('last filled changes between manual and automatic fills, never on skipped or rejected fills',async()=>{
+   const x=await manualHarness();const active=(await x.h.listAccounts()).find(a=>a.active).id;
+   assert.equal(await x.fill(),'filled');assert.equal(x.service.getLastFilledAccount(),x.id);
+   x.service.cancelFill();x.reloadGuest();await x.service.fillLoginForm(x.webview,0);assert.equal(x.service.getLastFilledAccount(),x.id);
+   x.service.cancelFill();x.reloadGuest();x.guest.login.value='';x.guest.pass.value='';await x.service.fillLoginForm(x.webview,0);assert.equal(x.service.getLastFilledAccount(),active);
+   const fresh=await x.h.readAccountList();x.guest.form.action='https://example.invalid/auth';assert.equal(await x.service.fillSelectedAccount(x.id,fresh.token),'not-ready');assert.equal(x.service.getLastFilledAccount(),active);
+   x.guest.form.action='https://accounts.dmm.com/service/login/password/authenticate';assert.equal(await x.service.fillSelectedAccount(x.id,fresh.token),'filled');assert.equal(x.service.getLastFilledAccount(),x.id);x.service.destroy();
+ });
+ await test('last filled badge belongs to exactly one account row and is independent of selected and active',async()=>{
+   const {panel,h}=ui();const service=panel.props.getService();let listener=null;let last=null;
+   service.getLastFilledAccount=()=>last;service.subscribeLastFilled=fn=>{listener=fn;fn(last);return ()=>{listener=null}};
+   panel.componentDidMount();await tick();const first=panel.state.selected;const second=await h.addAccount({...b,label:'Second'});await panel.reload();
+   const rows=()=>{const tree=panel.render();const group=tree.children.flat(Infinity).find(n=>n?.props?.role==='group');return group.children.flat(Infinity)};
+   const badges=()=>rows().filter(r=>JSON.stringify(r).includes('"Last filled"')).map(r=>r.props.key);
+   assert.deepEqual(badges(),[]);last=second;listener(last);assert.deepEqual(badges(),[second]);assert.equal(panel.state.selected,first);assert.equal(panel.state.accounts.find(a=>a.active).id,first);
+   last=first;listener(last);assert.deepEqual(badges(),[first]);panel.choose(second);assert.deepEqual(badges(),[first]);
+   last=null;listener(last);assert.deepEqual(badges(),[]);panel.componentWillUnmount();assert.equal(listener,null);
+ });
+ const settle=()=>new Promise(r=>setTimeout(r,30));
+ await test('account panels synchronize mutations without explicit reload and preserve selection',async()=>{
+   const h=harness({[vault]:pack(a)});const p=ui(h).panel,q=ui(h).panel;p.componentDidMount();q.componentDidMount();await tick();const first=q.state.selected;
+   p.startAdd();for(const [k,v] of Object.entries({label:'Second',...b}))p.changeDraft(k)({target:{value:v}});await p.save();await settle();assert.equal(q.state.accounts.length,2);assert.equal(q.state.selected,first);
+   await p.activate();await settle();assert.equal(q.state.accounts.find(a=>a.active).id,p.state.selected);p.componentWillUnmount();q.componentWillUnmount();
+ });
+ await test('external account change preserves open draft and refreshes after discard',async()=>{
+   const {panel,h}=ui();panel.componentDidMount();await tick();const id=panel.state.selected;await panel.startEdit();panel.changeDraft('label')({target:{value:'Unsaved'}});
+   await h.editAccount(id,{...a,label:'External'});await settle();assert.equal(panel.state.draft.label,'Unsaved');await panel.save();assert.equal(panel.state.error,'CONFIG_CHANGED');assert.equal(panel.state.draft.label,'Unsaved');
+   panel.cancelEdit();panel.confirmAction();await settle();assert.equal(panel.state.accounts[0].label,'External');panel.componentWillUnmount();
+ });
+ await test('session-only panels synchronize without disk writes and recover contextual retry',async()=>{
+   const h=harness({[vault]:pack(a)});const {panel}=ui(h);panel.componentDidMount();await tick();const original=h.main[vault];h.beginSessionMode();await tick();await h.addAccount(b);await settle();assert.equal(panel.state.accounts.length,1);assert.equal(h.main[vault],original);h.endSessionMode();await tick();
+   h.controls.failDecrypt=true;await panel.reload();assert.equal(panel.state.loaded,false);assert.ok(JSON.stringify(panel.render()).includes('Retry'));h.controls.failDecrypt=false;await panel.reload();assert.equal(panel.state.loaded,true);assert.ok(!JSON.stringify(panel.render()).includes('Reload accounts'));panel.componentWillUnmount();
+ });
+ await test('stale manual request refreshes list but does not repeat the fill',async()=>{
+   const {panel,h}=ui();const service=panel.props.getService();service.subscribeManualReadiness=fn=>{fn(true);return ()=>{}};let calls=0;service.fillSelectedAccount=async()=>{calls++;await h.addAccount(b);return 'account-changed'};
+   panel.componentDidMount();await tick();await panel.fillSelected();assert.equal(calls,1);assert.equal(panel.state.accounts.length,2);assert.match(panel.state.fillMessage,/Review the updated list/);panel.componentWillUnmount();
+ });
+ await test('service initializes while automatic autofill is off and unload removes listeners',async()=>{
+   const events=new Map();let disconnected=false;let injected=0;
+   const webview={isConnected:true,getURL:()=> 'https://accounts.dmm.com/service/login/password',isLoading:()=>false,executeJavaScript:async()=>{injected++;return 'ready'},addEventListener:(e,f)=>events.set(e,f),removeEventListener:(e,f)=>{assert.equal(events.get(e),f);events.delete(e)}};
+   const S=load('views/auto-login-service.es',{'./credential-storage':{isAutofillEnabled:()=>false}},{document:{querySelector:()=>webview,documentElement:{}},MutationObserver:class{observe(){} disconnect(){disconnected=true}}}).default;
+   const service=new S();service.setEnabled(false);assert.equal(service.hasInitialized,true);assert.equal(events.size,5);assert.equal(service.fillTimer,null);
+   const ready=[];service.subscribeManualReadiness(v=>ready.push(v));await tick();assert.deepEqual(ready,[false,true]);assert.equal(injected,1);
+   service.destroy();assert.equal(events.size,0);assert.equal(disconnected,true);assert.equal(service.hasInitialized,false);assert.equal(service.fillListeners.size,0);
+ });
+ await test('persistent last fill survives a fresh storage and service instance without login page',async()=>{
+   const x=await manualHarness();assert.equal(await x.fill(),'filled');const active=(await x.h.listAccounts()).find(a=>a.active).id;assert.notEqual(active,x.id);
+   const persisted={...x.h.main};x.service.destroy();const h=harness(persisted);assert.equal(await h.readLastFilledAccount(),x.id);
+   const S=load('views/auto-login-service.es',{'./credential-storage':h}).default;const service=new S();service.hasInitialized=true;
+   await service.restoreLastFilled();assert.equal(service.getLastFilledAccount(),x.id);assert.equal(h.getRuntimeAccountState().loggedInAccountId,null);service.destroy();
+ });
+ await test('history is encrypted, unchanged on repeated fills, and clears on account deletion',async()=>{
+   const h=harness({[vault]:pack(a)});assert.equal(await h.readLastFilledAccount(),null);const id=(await h.listAccounts())[0].id;await h.saveLastFilledAccount(id);const stored=h.main[vault];assert.ok(!stored.includes(id));assert.equal(await h.readLastFilledAccount(),id);await h.saveLastFilledAccount(id);assert.equal(h.main[vault],stored);
+   await h.deleteAccount(id);assert.equal(await h.readLastFilledAccount(),null);assert.equal(await h.saveLastFilledAccount(id),false);
+ });
+ await test('temporary history never overwrites persistent fill history',async()=>{
+   const h=harness({[vault]:pack(a)});const id=(await h.listAccounts())[0].id;await h.saveLastFilledAccount(id);const stored=h.main[vault];h.beginSessionMode();assert.equal(await h.readLastFilledAccount(),null);const temporary=await h.addAccount(b);await h.saveLastFilledAccount(temporary);assert.equal(await h.readLastFilledAccount(),temporary);assert.equal(h.main[vault],stored);h.endSessionMode();assert.equal(await h.readLastFilledAccount(),id);
+ });
+ await test('failed history write preserves encrypted credentials and reports failure without retrying fill',async()=>{
+   const x=await manualHarness();const stored=x.h.main[vault];x.h.controls.failEncrypt=true;assert.equal(await x.fill(),'filled');assert.equal(x.service.getLastFilledAccount(),x.id);assert.equal(x.h.main[vault],stored);assert.equal(await x.h.readLastFilledAccount(),null);assert.equal(x.guest.login.value,b.username);x.service.destroy();
+ });
+ await test('history restore cannot overwrite a newer completed fill',async()=>{
+   const gate=deferred();const S=load('views/auto-login-service.es',{'./credential-storage':{readLastFilledAccount:()=>gate.promise,saveLastFilledAccount:async()=>true}}).default;const service=new S();service.hasInitialized=true;const restore=service.restoreLastFilled();await service.recordFill('new');gate.resolve('old');await restore;assert.equal(service.getLastFilledAccount(),'new');service.destroy();
+ });
+ await test('contextual login form recheck is available only after a valid target probe',async()=>{
+   const x=await manualHarness();const updates=[];x.guest.pass.form={};x.service.subscribeManualReadiness((ready,canCheck)=>updates.push([ready,canCheck]));await tick();assert.deepEqual(updates,[[false,false],[false,true]]);assert.equal(x.controls.reads,0);
+   x.guest.pass.form=x.guest.form;await x.service.refreshReadiness();assert.deepEqual(updates.at(-1),[true,true]);x.service.destroy();assert.deepEqual(updates.at(-1),[false,false]);
+ });
 }
 run().catch(e=>{console.error(e);process.exitCode=1});
