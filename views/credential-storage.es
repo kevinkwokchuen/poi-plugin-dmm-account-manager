@@ -143,6 +143,12 @@ async function decode(value, api) {
     ids.add(entry.id)
   }
   if (data.activeAccountId !== null && !ids.has(data.activeAccountId)) fail('RECORD_INVALID')
+  // Optional V2 metadata. Old V2 vaults have no history. Never infer from Active.
+  if (data.lastFilledAccountId !== undefined && !ids.has(data.lastFilledAccountId)) {
+    // An older V2 build may delete an account without clearing this metadata.
+    delete data.lastFilledAccountId
+    rewrite = true
+  }
   return { vault: data, rewrite }
 }
 
@@ -205,6 +211,28 @@ let sessionVault = accounts.emptyVault()
 let modeGeneration = 0
 let sessionRevision = 0
 const draftTokens = new WeakMap()
+const modeListeners = new Set()
+const accountListeners = new Set()
+export function subscribeAccountChanges(listener) {
+  accountListeners.add(listener)
+  return () => accountListeners.delete(listener)
+}
+function notifyAccountChanges() {
+  for (const listener of [...accountListeners]) {
+    try { listener() } catch (_) { /* isolate UI from storage */ }
+  }
+}
+// Panels in poi's main-renderer portals share the same session mode. Invalidate
+// open drafts on mode changes and unload, not just on the next attempted save.
+export function subscribeStorageMode(listener) {
+  modeListeners.add(listener)
+  return () => modeListeners.delete(listener)
+}
+function notifyStorageMode() {
+  for (const listener of [...modeListeners]) {
+    try { listener() } catch (_) { /* UI failure must not prevent storage invalidation */ }
+  }
+}
 export function isSessionMode() { return sessionMode }
 export function beginSessionMode() {
   modeGeneration++
@@ -212,6 +240,7 @@ export function beginSessionMode() {
   selectedAccountId = null
   sessionMode = true
   sessionVault = accounts.emptyVault()
+  notifyStorageMode()
 }
 export function endSessionMode() {
   modeGeneration++
@@ -219,6 +248,7 @@ export function endSessionMode() {
   selectedAccountId = null
   sessionMode = false
   sessionVault = accounts.emptyVault()
+  notifyStorageMode()
 }
 function guard(active) {
   const generation = modeGeneration
@@ -258,8 +288,10 @@ export function readCredentials(active = () => true) {
 export function readCredentialDraft(active = () => true) {
   return read((vault, token) => ({ ...accounts.activeCredentials(vault), token }), active)
 }
-export const getActiveAccount = readCredentialDraft
+export const getActiveAccount = (active = () => true) => read((vault, token) => ({ ...accounts.activeCredentials(vault), id: vault.activeAccountId, token }), active)
 export const listAccounts = (active = () => true) => read(vault => accounts.list(vault), active)
+// Account management actions can validate the exact list the user reviewed.
+export const readAccountList = (active = () => true, reveal = false) => read((vault, token) => ({ accounts: accounts.list(vault, reveal === true), token }), active)
 export const getAccount = (id, active = () => true) => read((vault, token) => ({ ...accounts.account(vault, id), token }), active)
 
 function change(operation, active, token) {
@@ -270,6 +302,7 @@ function change(operation, active, token) {
     if (sessionMode) {
       const result = operation(sessionVault)
       sessionRevision++
+      notifyAccountChanges()
       return { result, token: tokenFor(null) }
     }
     const api = await retryTemporary(storage, current)
@@ -280,6 +313,7 @@ function change(operation, active, token) {
     if (token !== undefined && !isCredentialSnapshotCurrent(token)) fail('CONFIG_CHANGED')
     const result = operation(vault)
     const written = await persist(vault, api, expected, current)
+    notifyAccountChanges()
     ensureActive(current)
     return { result, token: tokenFor({ vault: written }) }
   })
@@ -305,11 +339,35 @@ export const editAccount = async (id, credentials, active = () => true, token) =
   const draft = { ...credentials }
   return (await change(v => accounts.edit(v, id, draft), active, token)).result
 }
-export const deleteAccount = async (id, active = () => true) => (await change(v => accounts.remove(v, id), active)).result
-export const activateAccount = async (id, active = () => true) => (await change(v => accounts.activate(v, id), active)).result
+export const deleteAccount = async (id, active = () => true, token) => (await change(v => accounts.remove(v, id), active, token)).result
+export const activateAccount = async (id, active = () => true, token) => (await change(v => accounts.activate(v, id), active, token)).result
 export const setActiveAccount = activateAccount
 export const updateAccount = editAccount
-export const clearActiveAccount = (active = () => true) => activateAccount(null, active)
+export const clearActiveAccount = (active = () => true, token) => activateAccount(null, active, token)
+
+// The only persisted fill evidence is a saved account UUID, inside the same
+// encrypted vault. No credentials, login traffic or session tokens are collected.
+export const readLastFilledAccount = (active = () => true) => read(v => v.lastFilledAccountId ?? null, active)
+export function saveLastFilledAccount(id, active = () => true) {
+  const current = guard(active)
+  return enqueue(async () => {
+    ensureActive(current)
+    if (sessionMode) {
+      if (!sessionVault.accounts.some(a => a.id === id)) return false
+      sessionVault.lastFilledAccountId = id
+      return true
+    }
+    const api = await retryTemporary(storage, current)
+    const { vault, expected } = await readInternal(api, current)
+    ensureActive(current)
+    if (!vault.accounts.some(a => a.id === id)) return false
+    if (vault.lastFilledAccountId === id) return true
+    vault.lastFilledAccountId = id
+    await persist(vault, api, expected, current)
+    notifyAccountChanges()
+    return true
+  })
+}
 
 // Selection is UI state. Login identity is set only by a caller that has
 // observed a successful login; filling a form does not establish identity.

@@ -33,13 +33,24 @@ function remove(vault, id) {
   const entry = account(vault, id)
   vault.accounts.splice(vault.accounts.indexOf(entry), 1)
   if (vault.activeAccountId === id) activate(vault, null)
+  if (vault.lastFilledAccountId === id) delete vault.lastFilledAccountId
 }
 function activeCredentials(vault) {
   return vault.activeAccountId === null ? { username: '', password: '' } : credentials(account(vault, vault.activeAccountId))
 }
 function maskedUsername(username) {
   if (!username) return ''
-  return username[0] + '••••'
+  // Mask the local part; always conceal at least one character. Keep the
+  // domain visible for email-like usernames, but do not treat malformed ones as email.
+  const email = /^([^@\s]+)@([^@\s]+)$/.exec(username)
+  const chars = Array.from(email ? email[1] : username)
+  const n = chars.length
+  const head = n >= 6 ? 3 : n >= 4 ? 2 : n >= 2 ? 1 : 0
+  const tail = n >= 6 ? 2 : n >= 4 ? 1 : 0
+  return chars.slice(0, head).join('') + '•••' + (tail ? chars.slice(-tail).join('') : '') + (email ? '@' + email[2] : '')
 }
-function list(vault) { return vault.accounts.map(({id, label, username}) => ({id, label, maskedUsername: maskedUsername(username), active: id === vault.activeAccountId})) }
+function list(vault, reveal = false) {
+  return vault.accounts.map(({id, label, username}) => ({id, label, maskedUsername: maskedUsername(username),
+    active: id === vault.activeAccountId, ...(reveal === true ? { username } : {})}))
+}
 module.exports = { DEFAULT_LABEL, emptyVault, account, add, edit, activate, remove, activeCredentials, list }

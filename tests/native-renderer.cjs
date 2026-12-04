@@ -51,6 +51,10 @@ exports.run = async (phase, progress = () => {}) => {
       s.beginSessionMode();
       equal(await s.readCredentials(), {username:'',password:''});
       await s.saveCredentials(b); equal(await s.readCredentials(), b);
+      assert.equal(await s.readLastFilledAccount(),null);
+      const temporary = (await s.listAccounts())[0].id;
+      await s.saveLastFilledAccount(temporary);
+      assert.equal(await s.readLastFilledAccount(),temporary);
       assert.equal(config.get(vault), undefined);
       s.endSessionMode(); await reject(s.readCredentials(), 'UNSAFE_BACKEND');
       return {ok:true, platform, phase, persistent:'BLOCKED BY POLICY', session:'PASS', nativeEncryption:'NOT VALIDATED'};
@@ -92,10 +96,16 @@ exports.run = async (phase, progress = () => {}) => {
       await s.setActiveAccount(secondary); equal(await s.readCredentials(),a);
       await s.deleteAccount(secondary); equal(await s.readCredentials(),{username:'',password:''});
       await s.setActiveAccount(primary); equal(await s.readCredentials(),b);
+      checkpoint('persist last filled history in native encrypted vault');
+      await s.saveLastFilledAccount(primary);
+      assert.equal(await s.readLastFilledAccount(),primary);
       const finalStored = config.get(vault);
       checkpoint('memory-only override preserves native encrypted vault');
       s.beginSessionMode(); await s.saveCredentials(a); equal(await s.readCredentials(),a);
+      assert.equal(await s.readLastFilledAccount(),null);
+      await s.saveLastFilledAccount((await s.listAccounts())[0].id);
       assert.equal(config.get(vault),finalStored); s.endSessionMode(); equal(await s.readCredentials(),b);
+      assert.equal(await s.readLastFilledAccount(),primary);
     } else {
       checkpoint('decrypt updated native ciphertext after process restart');
       equal(await s.readCredentials(),b);
@@ -104,6 +114,7 @@ exports.run = async (phase, progress = () => {}) => {
       assert.equal(listed.length,1);
       assert.equal(listed[0].active,true);
       assert.equal(listed[0].label,'Default Account');
+      assert.equal(await s.readLastFilledAccount(),listed[0].id);
     }
     return {ok:true, platform, phase, nativeEncryption:'PASS'};
   } catch (error) { return {ok:false, phase, platform:process.platform, step, code:error.storageCode || error.name}; }
