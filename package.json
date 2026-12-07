@@ -1,6 +1,6 @@
 {
   "name": "poi-plugin-dmm-account-manager",
-  "version": "1.0.0-rc.6",
+  "version": "1.0.0",
   "description": "Encrypted DMM account management, credential autofill and destination-aware region recovery for poi.",
   "main": "index.es",
   "scripts": {

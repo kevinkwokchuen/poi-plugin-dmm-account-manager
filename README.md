@@ -16,10 +16,6 @@ A plugin for [poi](https://github.com/poooi/poi) that provides secure DMM accoun
 
 Available in English, Simplified Chinese, Traditional Chinese, Japanese, and Korean. Supports both poi's main plugin panel and separate plugin windows.
 
-## Screenshots
-
-*Screenshots of the account management interface and account editor to be added.*
-
 ## Getting started
 
 Install `poi-plugin-dmm-account-manager` through poi's plugin manager, or download the package from [**GitHub Releases**](https://github.com/kevinkwokchuen/poi-plugin-dmm-account-manager/releases).

@@ -16,10 +16,6 @@
 
 界面支持英语、简体中文、繁体中文、日语和韩语，既可在 poi 主窗口的插件面板中使用，也可在独立插件窗口中使用。
 
-## 界面截图
-
-*账号管理界面及账号编辑界面的截图待补充。*
-
 ## 快速入门
 
 通过 poi 的插件管理器安装 `poi-plugin-dmm-account-manager`，或从 [**GitHub Releases**](https://github.com/kevinkwokchuen/poi-plugin-dmm-account-manager/releases) 下载插件安装包。
