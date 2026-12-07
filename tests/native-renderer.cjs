@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 let remote;
 let config;
-const key = 'poi-plugin-auto-login.';
+const key = 'poi-plugin-dmm-account-manager.';
 const vault = key + 'credentialVault';
 const a = { username: 'dummy@example.invalid', password: 'dummy-legacy-not-a-real-password' };
 const b = { username: 'updated@example.invalid', password: 'dummy-updated-not-a-real-password' };

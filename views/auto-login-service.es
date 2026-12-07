@@ -305,7 +305,7 @@ class AutoLoginService {
       const challenge = this.activation + ':manual:' + (++this.manualSequence)
       const preflight = await probeGuest(webview, `(() => {
         ${guestValidation()}
-        document[Symbol.for('poi-plugin-auto-login.manual')] = ${JSON.stringify(challenge)};
+        document[Symbol.for('poi-plugin-dmm-account-manager.manual')] = ${JSON.stringify(challenge)};
         return 'ready';
       })()`)
       if (!active()) return 'cancelled'
@@ -322,12 +322,12 @@ class AutoLoginService {
       this.fillTimer = null
       const result = await webview.executeJavaScript(`(() => {
         ${guestValidation()}
-        const manual = Symbol.for('poi-plugin-auto-login.manual');
+        const manual = Symbol.for('poi-plugin-dmm-account-manager.manual');
         if (document[manual] !== ${JSON.stringify(challenge)}) return 'rejected';
         delete document[manual];
         const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
         // Mark before events so the automatic service cannot refill this document.
-        document[Symbol.for('poi-plugin-auto-login.autofill')] = ${JSON.stringify(this.activation)};
+        document[Symbol.for('poi-plugin-dmm-account-manager.autofill')] = ${JSON.stringify(this.activation)};
         setter.call(login, ${JSON.stringify(username)});
         setter.call(pass, ${JSON.stringify(password)});
         for (const input of [login, pass]) {
@@ -394,7 +394,7 @@ class AutoLoginService {
             typeof password !== 'string' || !password) return
         result = await webview.executeJavaScript(`(() => {
           ${guestValidation(`
-          const marker = Symbol.for('poi-plugin-auto-login.autofill');
+          const marker = Symbol.for('poi-plugin-dmm-account-manager.autofill');
           const activation = ${JSON.stringify(this.activation)};
           if (document[marker] === activation) return 'already-filled';
           `)}

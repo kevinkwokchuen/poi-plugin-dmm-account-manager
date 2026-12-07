@@ -171,14 +171,14 @@ function loadEntry({ main = true, enabled = false, conflict = false, failure = f
   const fakeRedirect = {start:()=>{events.push('redirect.start'); if(failure)throw Error('dummy')},stop:()=>events.push('redirect.stop')}
   class Auto {setEnabled(v){events.push('auto.enabled:'+v)} destroy(){events.push('auto.destroy')} }
   const mods = {react:{},'react-i18next':{withTranslation:()=>x=>x},'./views/auto-login-service':Auto,'./views/account-panel':()=>{},'./region-redirect/integration.cjs':{createIntegratedRedirect:(_host,options)=>{if(conflict) return {start:()=>events.push('redirect.blocked'),stop:()=>{}}; return fakeRedirect}},'views/create-store':{store},'./views/credential-storage':{
-    PLUGIN_KEY:'poi-plugin-auto-login',readCredentials:async()=>{},storageErrorCode:()=> 'DUMMY',isAutofillEnabled:()=>enabled,endSessionMode:()=>events.push('session.end'),subscribeStorageMode:()=>()=>{},subscribeAccountChanges:()=>()=>{}
+    PLUGIN_KEY:'poi-plugin-dmm-account-manager',readCredentials:async()=>{},storageErrorCode:()=> 'DUMMY',isAutofillEnabled:()=>enabled,endSessionMode:()=>events.push('session.end'),subscribeStorageMode:()=>()=>{},subscribeAccountChanges:()=>()=>{}
   }}
   const source=fs.readFileSync(path.join(__dirname,'../index.es'),'utf8')
   const out=ts.transpileModule(source,{fileName:'index.jsx',reportDiagnostics:true,compilerOptions:{allowJs:true,jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,esModuleInterop:true}})
   assert.equal(out.diagnostics.filter(d=>d.category===ts.DiagnosticCategory.Error).length,0)
   const m={exports:{}}
   vm.runInNewContext(out.outputText,{module:m,exports:m.exports,require:n=>{assert.ok(n in mods,n);return mods[n]},window:{isMain:main,config},console:{log(){},warn(){},error(){}}})
-  return { ...m.exports, events, callbacks, toggle(v){enabled=v;callbacks.get('config.set')?.('poi-plugin-auto-login.enabled')} }
+  return { ...m.exports, events, callbacks, toggle(v){enabled=v;callbacks.get('config.set')?.('poi-plugin-dmm-account-manager.enabled')} }
 }
 test('entry initializes redirect with Autofill off, toggle changes only autofill, unload stops both', () => {
   const h=loadEntry(); h.pluginDidLoad(); h.pluginDidLoad(); h.toggle(true);h.toggle(false);h.pluginWillUnload()

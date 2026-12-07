@@ -9,7 +9,7 @@ function load(path, modules, globals={}) {
  assert.equal(output.diagnostics.filter(d=>d.category===ts.DiagnosticCategory.Error).length,0);
  const m={exports:{}}; vm.runInNewContext(output.outputText,{module:m,exports:m.exports,__dirname:root+'views',require:n=>n in modules?modules[n]:n==='./account-vault.cjs'?require('../views/account-vault.cjs'):require(n),console:{log(){},warn(){},error(){}},URL,Buffer,setTimeout,clearTimeout,...globals}); return m.exports;
 }
-const key='poi-plugin-auto-login.', vault=key+'credentialVault';
+const key='poi-plugin-dmm-account-manager.', vault=key+'credentialVault';
 const a={username:'dummy@example.invalid',password:'dummy\'"\\'},b={username:'new@example.invalid',password:'changed'};
 const equal=(x,y)=>assert.deepEqual(JSON.parse(JSON.stringify(x)),y);
 const pack=c=>'safeStorage:v1:'+Buffer.concat([Buffer.alloc(12),Buffer.from(JSON.stringify({version:1,credentials:c}))]).toString('base64');
@@ -39,6 +39,19 @@ async function run(){
      storage.endSessionMode();assert.equal(storage.isSessionMode(),false);
      delete require.cache[file];
    } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+ });
+ await test('new package namespace isolates old vault, plaintext and setting',async()=>{
+   const old='poi-plugin-auto-login.';
+   const original={[old+'credentialVault']:pack(a),[old+'username']:a.username,[old+'password']:a.password,[old+'enabled']:false};
+   const h=harness(original);
+   assert.equal(h.PLUGIN_KEY,key.slice(0,-1));assert.equal(h.isAutofillEnabled(),true);
+   equal(await h.readCredentials(),{username:'',password:''});equal(await h.listAccounts(),[]);
+   assert.equal(h.main[vault],undefined);equal(h.main,original);
+   const id=await h.addAccount({...b,label:'New'});await h.saveLastFilledAccount(id);
+   equal(await h.readCredentials(),b);assert.equal(await h.readLastFilledAccount(),id);
+   for(const [k,v] of Object.entries(original))assert.equal(h.main[k],v);
+   assert.ok(h.main[vault].startsWith('safeStorage:v1:'));
+   await h.deleteAccount(id);for(const [k,v] of Object.entries(original))assert.equal(h.main[k],v);
  });
  await test('migrate V1 to V2',async()=>{const h=harness({[vault]:pack(a)});equal(await h.readCredentials(),a);assert.ok(h.main[vault].startsWith('safeStorage:v1:'));assert.equal(JSON.parse(Buffer.from(h.main[vault].slice('safeStorage:v1:'.length),'base64').subarray(12)).version,2)});
  await test('plaintext migration with stale renderer',async()=>{const h=harness({[key+'username']:a.username,[key+'password']:a.password});equal(await h.readCredentials(),a);assert.equal(h.main[key+'username'],undefined);assert.equal(h.main[key+'password'],undefined);assert.equal(h.renderer[vault],undefined);equal(await h.readCredentials(),a)});
