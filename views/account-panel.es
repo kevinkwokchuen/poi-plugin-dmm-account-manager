@@ -1,11 +1,38 @@
 import React from 'react'
-import { Button, Callout, FormGroup, InputGroup, Switch, Tag, Divider } from '@blueprintjs/core'
+import { Button, Callout, FormGroup, InputGroup, Switch, Tag, Divider, Icon, Spinner } from '@blueprintjs/core'
 import { PLUGIN_KEY, readAccountList, getAccount, addAccount, editAccount,
   deleteAccount, setActiveAccount, selectAccount, isAutofillEnabled, storageErrorCode,
   isSessionMode, beginSessionMode, endSessionMode, subscribeStorageMode, subscribeAccountChanges, isCredentialSnapshotCurrent } from './credential-storage'
 
 const emptyDraft = () => ({ label: '', username: '', password: '' })
 const wrap = { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }
+const BUSY_INDICATOR_DELAY = 300
+const diskIssue = code => ['CONFIG_PERSIST_UNCONFIRMED', 'CONFIG_DISK_UNVERIFIED'].includes(code)
+// Delay only cosmetic dimming of existing controls. Native disabled attributes,
+// operation locks and token checks still apply immediately. Scoped to this panel;
+// use Blueprint's own theme colors rather than reproducing light/dark palettes.
+const busyAppearanceCSS = `
+.dam-panel.dam-busy-appearance .bp6-button,
+.dam-panel.dam-busy-appearance .bp6-button .bp6-icon,
+.dam-panel.dam-busy-appearance .bp6-control,
+.dam-panel.dam-busy-appearance .bp6-control-indicator,
+.dam-panel.dam-busy-appearance .bp6-control-indicator::before,
+.dam-panel.dam-busy-appearance .bp6-input,
+.dam-panel.dam-busy-appearance .bp6-input-group {
+  transition-property: color, background-color, border-color, box-shadow, opacity, fill;
+  transition-duration: 1ms;
+  transition-delay: ${BUSY_INDICATOR_DELAY}ms;
+}
+`
+const compactWarning = { padding: '8px 10px', fontSize: '0.9em', marginTop: 6 }
+
+// Display-only copy, never used by account operations or token checks. The
+// optional username was already explicitly revealed by the user in this panel.
+const displaySnapshot = ({ accounts, selected, showUsernames }) => ({
+  accounts: accounts.map(({ id, label, active, maskedUsername, username }) => ({
+    id, label, active, maskedUsername, ...(showUsernames ? { username } : {})
+  })), selected, showUsernames
+})
 
 // No webview access, no guest UI, and no session navigation in this component.
 export default class AccountPanel extends React.Component {
@@ -17,9 +44,10 @@ export default class AccountPanel extends React.Component {
     this.editToken = undefined
     this.refreshPending = false
     this.refreshTimer = null
+    this.busyTimer = null
     this.state = { accounts: [], selected: null, editor: null, draft: emptyDraft(),
       showPassword: false, showUsernames: false, manualReady: false, manualCheckAvailable: false, lastFilledId: null, dirty: false, confirm: null, busy: true,
-      loaded: false, error: null, notice: null, sessionMode: isSessionMode(), enabled: false }
+      loaded: false, pendingList: null, busyVisible: false, error: null, notice: null, sessionMode: isSessionMode(), enabled: false }
   }
 
   componentDidMount() {
@@ -35,6 +63,7 @@ export default class AccountPanel extends React.Component {
   componentWillUnmount() {
     this.mounted = false
     this.operation = null
+    this.clearBusyTimer()
     this.listToken = this.editToken = undefined
     window.config.removeListener('config.set', this.onConfig)
     if (this.unsubscribeMode) this.unsubscribeMode()
@@ -50,6 +79,8 @@ export default class AccountPanel extends React.Component {
     this.unsubscribeReadiness = null
     this.state.draft = emptyDraft()
     this.state.accounts = []
+    this.state.pendingList = null
+    this.state.busyVisible = false
     this.state.showUsernames = false
   }
 
@@ -67,11 +98,11 @@ export default class AccountPanel extends React.Component {
   }
 
   flushAccountRefresh = () => {
-    if (!this.mounted || !this.refreshPending || this.refreshTimer !== null ||
+    if (!this.mounted || diskIssue(this.state.error) || !this.refreshPending || this.refreshTimer !== null ||
         this.operation || this.state.busy || this.state.editor || this.state.confirm) return
     this.refreshTimer = setTimeout(() => {
       this.refreshTimer = null
-      if (!this.mounted || !this.props.getService() || this.operation || this.state.busy ||
+      if (!this.mounted || diskIssue(this.state.error) || !this.props.getService() || this.operation || this.state.busy ||
           this.state.editor || this.state.confirm) return
       this.refreshPending = false
       try {
@@ -103,11 +134,12 @@ export default class AccountPanel extends React.Component {
   onModeChanged = () => {
     if (!this.mounted) return
     this.operation = null
+    this.clearBusyTimer()
     this.refreshPending = false
     if (this.refreshTimer !== null) clearTimeout(this.refreshTimer)
     this.refreshTimer = null
     this.listToken = this.editToken = undefined
-    this.setState({ busy: false, loaded: false, accounts: [], selected: null,
+    this.setState({ busy: false, busyVisible: false, pendingList: null, loaded: false, accounts: [], selected: null,
       editor: null, draft: emptyDraft(), dirty: false, showPassword: false,
       confirm: null, error: null, notice: null, fillMessage: null, showUsernames: false, manualReady: false, sessionMode: isSessionMode() }, () => {
       this.bindManualReadiness()
@@ -121,6 +153,11 @@ export default class AccountPanel extends React.Component {
     catch (_) { this.setState({ enabled: false }) }
   }
 
+  clearBusyTimer = () => {
+    if (this.busyTimer !== null) clearTimeout(this.busyTimer)
+    this.busyTimer = null
+  }
+
   run = async work => {
     if (!this.mounted || this.operation) return
     const token = {}
@@ -129,20 +166,35 @@ export default class AccountPanel extends React.Component {
     this.operation = token
     const active = () => this.mounted && this.operation === token &&
       this.props.getLifecycle() === lifecycle && isSessionMode() === mode
-    this.setState({ busy: true, error: null, notice: null, fillMessage: null, showPassword: false })
+    this.setState({ busy: true, busyVisible: false, pendingList: null, error: null, notice: null, fillMessage: null, showPassword: false })
+    this.clearBusyTimer()
+    this.busyTimer = setTimeout(() => {
+      this.busyTimer = null
+      if (active()) this.setState({ busyVisible: true })
+    }, BUSY_INDICATOR_DELAY)
     try { await work(active) }
     catch (error) {
       if (active()) {
         const code = storageErrorCode(error)
         if (code === 'CONFIG_CHANGED') this.refreshPending = true
-        this.setState({ error: code, showPassword: false })
+        if (diskIssue(code)) {
+          // Do not offer a repeatable mutation when a write may have committed.
+          // A deliberate reload must establish disk consistency before managing accounts.
+          this.listToken = this.editToken = undefined
+          this.refreshPending = false
+          selectAccount(null)
+          this.setState({ error: code, notice: null, pendingList: null, loaded: false,
+            accounts: [], selected: null, editor: null, draft: emptyDraft(), dirty: false,
+            confirm: null, showPassword: false, showUsernames: false })
+        } else this.setState({ error: code, showPassword: false })
       }
     } finally {
       if (this.mounted && this.operation === token) {
         const stillCurrent = active()
         this.operation = null
-        if (stillCurrent) this.setState({ busy: false }, this.flushAccountRefresh)
-        else this.setState({ busy: false, loaded: false, accounts: [], selected: null, editor: null,
+        this.clearBusyTimer()
+        if (stillCurrent) this.setState({ busy: false, busyVisible: false, pendingList: null }, this.flushAccountRefresh)
+        else this.setState({ busy: false, busyVisible: false, pendingList: null, loaded: false, accounts: [], selected: null, editor: null,
           draft: emptyDraft(), dirty: false, confirm: null, showPassword: false, showUsernames: false, manualReady: false, sessionMode: isSessionMode() })
       }
     }
@@ -157,7 +209,7 @@ export default class AccountPanel extends React.Component {
       chooseDefault ? (accounts.find(a => a.active) || accounts[0])?.id || null : null
     selectAccount(selected)
     const service = this.props.getService()
-    this.setState({ accounts, selected, loaded: true, showUsernames: reveal, sessionMode: isSessionMode(),
+    this.setState({ accounts, selected, loaded: true, pendingList: null, showUsernames: reveal, sessionMode: isSessionMode(),
       lastFilledId: service && typeof service.getLastFilledAccount === 'function' ? service.getLastFilledAccount() : null })
   }
 
@@ -199,7 +251,7 @@ export default class AccountPanel extends React.Component {
     return this.run(async active => {
       const result = await service.fillSelectedAccount(id, token, () => active() && this.state.selected === id && this.props.getService() === service)
       if (!active()) return
-      if (result === 'filled') this.setState({ notice: 'Login form filled. Click the DMM login button manually.' })
+      if (result === 'filled') this.setState({ notice: 'Login form filled.' })
       else if (result === 'account-changed') {
         await this.refreshList(active, id)
         if (active()) this.setState({ fillMessage: 'Accounts changed. Review the updated list and try again.' })
@@ -273,7 +325,7 @@ export default class AccountPanel extends React.Component {
       // The write has committed. Clear the editor before refreshing so a read
       // failure cannot invite a duplicate add or repeat a completed mutation.
       this.resetEditor()
-      this.setState({ loaded: false, accounts: [], selected: null, notice: 'Account saved.' })
+      this.setState(old => ({ pendingList: displaySnapshot(old), loaded: false, accounts: [], selected: null, notice: 'Account saved.' }))
       this.listToken = undefined
       selectAccount(null)
       await this.refreshList(active, id)
@@ -293,7 +345,7 @@ export default class AccountPanel extends React.Component {
       await setActiveAccount(account.active ? null : account.id, active, this.listToken)
       if (!active()) return
       this.listToken = undefined
-      this.setState({ loaded: false, accounts: [], notice: 'Active account updated. DMM session unchanged.' })
+      this.setState(old => ({ pendingList: displaySnapshot(old), loaded: false, accounts: [], notice: 'Active account updated.' }))
       await this.refreshList(active, account.id)
     })
   }
@@ -315,7 +367,7 @@ export default class AccountPanel extends React.Component {
         if (!active()) return
         selectAccount(null)
         this.listToken = undefined
-        this.setState({ loaded: false, accounts: [], selected: null, notice: 'Account deleted.' })
+        this.setState(old => ({ pendingList: displaySnapshot(old), loaded: false, accounts: [], selected: null, notice: 'Account deleted.' }))
         await this.refreshList(active, null)
       })
     }
@@ -339,68 +391,88 @@ export default class AccountPanel extends React.Component {
   }
 
   render() {
-    const { t } = this.props
+    // poi normalizes resource keys when loading translation JSON. Apply the
+    // identical normalization at lookup; preserve the English text as fallback.
+    const t = key => this.props.t(key.replace(/\.\W/g, '').replace(/\.$/, '').replace(/:\s/g, '').replace(/:$/g, ''), { defaultValue: key })
     const { accounts, selected, editor, draft, dirty, showPassword, confirm, busy, loaded,
-      error, notice, sessionMode, enabled, showUsernames, manualReady, manualCheckAvailable, fillMessage, lastFilledId } = this.state
+      error, notice, sessionMode, enabled, showUsernames, manualReady, manualCheckAvailable, fillMessage, lastFilledId, busyVisible, pendingList } = this.state
     const account = accounts.find(a => a.id === selected)
-    const active = accounts.find(a => a.active)
+    // A committed mutation still invalidates the working list immediately.
+    // Keep its previous presentation only while the verified refresh is pending.
+    const display = busy && !loaded && !error && pendingList ? pendingList : { accounts, selected, showUsernames }
+    const displayLoaded = loaded || display === pendingList
+    const displayAccount = display.accounts.find(a => a.id === display.selected)
+    const active = display.accounts.find(a => a.active)
     const locked = busy || !loaded || !!editor || !!confirm
     const deleting = confirm?.kind === 'delete' && accounts.find(a => a.id === confirm.id)
-    return <div style={{ padding: 10, minWidth: 0, overflowWrap: 'anywhere', paddingBottom: 40 }}>
-      <h4 style={{ margin: '0 0 12px' }}>{t('DMM Account Manager')}</h4>
-      <Switch checked={enabled} disabled={busy} onChange={this.toggleEnabled} label={t('Autofill')} />
-      {sessionMode && <Callout intent="warning">{t('Session-only mode: credentials are held in memory until plugin unload or poi exit. The existing disk vault is not changed.')}</Callout>}
-      {busy && <Callout>{t('Accessing secure credential storage...')}</Callout>}
-      {error && <Callout intent="danger">{t('Account operation failed.')} ({error}) {editor ? t('Your edits are retained.') : t('Retry if the problem persists.')} {!editor && !confirm && <Button small disabled={busy} icon="refresh" onClick={this.reload}>{t('Retry')}</Button>}</Callout>}
-      {notice && <Callout intent="success">{t(notice)}</Callout>}
+    const status = busy && busyVisible ? t('Accessing secure credential storage...') : !busy && notice ? t(notice) : ''
+    const smoothBusy = busy && !error && !fillMessage && (displayLoaded || !!editor)
+    return <div className={`dam-panel${smoothBusy ? ' dam-busy-appearance' : ''}`} style={{ padding: 10, minWidth: 0, overflowWrap: 'anywhere', paddingBottom: 40 }}>
+      <style>{busyAppearanceCSS}</style>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 28 }}>
+        <Switch style={{ margin: 0, flexShrink: 0, whiteSpace: 'nowrap' }} checked={enabled} disabled={busy} onChange={this.toggleEnabled} label={t('Autofill')} />
+        <div role="status" aria-live="polite" title={status || undefined} style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '1 1 0', minWidth: 0, minHeight: 24, fontSize: '0.9em' }}>
+          {status && <>{busy ? <Spinner size={14} /> : <Icon icon="tick" intent="success" />}
+            <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{status}</span></>}
+        </div>
+      </div>
+      {sessionMode && <Callout intent="warning" icon={false} style={compactWarning}>{t('Session-only mode: credentials are held in memory until plugin unload or poi exit. The existing disk vault is not changed.')}</Callout>}
+      {error && <Callout intent="danger">{t(error === 'CONFIG_PERSIST_UNCONFIRMED' ? 'Account change could not be confirmed on disk.' : error === 'CONFIG_DISK_UNVERIFIED' ? 'Saved accounts could not be verified on disk.' : 'Account operation failed.')} ({error}) {diskIssue(error) ? t('Resolve the storage issue and reload accounts before making further changes.') : editor ? t('Your edits are retained.') : t('Retry if the problem persists.')} {!editor && !confirm && <Button small disabled={busy} icon="refresh" onClick={this.reload}>{t('Retry')}</Button>}</Callout>}
       {fillMessage && <Callout intent="warning">{t(fillMessage)}</Callout>}
       <Divider />
-      <div style={{ ...wrap, justifyContent: 'space-between' }}><strong>{t('Accounts')} ({accounts.length})</strong>
+      <div style={{ ...wrap, justifyContent: 'space-between' }}><strong>{t('Accounts')} ({display.accounts.length})</strong>
         <Button small icon="add" disabled={locked} onClick={this.startAdd}>{t('Add account')}</Button></div>
-      {loaded && accounts.length === 0 && <p>{t('No saved accounts')}</p>}
-      {loaded && accounts.length > 0 && <Switch checked={showUsernames} disabled={locked} onChange={this.toggleUsernames} label={t('Show usernames')} />}
-      <div role="group" aria-label={t('Accounts')} style={{ display: 'grid', gap: 6, margin: '8px 0' }}>
-        {accounts.map(item => <Button key={item.id} fill alignText="left" active={item.id === selected} aria-pressed={item.id === selected}
-          disabled={locked} onClick={() => this.choose(item.id)} style={{ height: 'auto', minWidth: 0, whiteSpace: 'normal', padding: 8 }}>
+      {displayLoaded && display.accounts.length === 0 && <p>{t('No saved accounts')}</p>}
+      {displayLoaded && display.accounts.length > 0 && <Switch style={{ marginTop: 4, marginBottom: 4 }} checked={display.showUsernames} disabled={locked} onChange={this.toggleUsernames} label={t('Show usernames')} />}
+      <div role="group" aria-label={t('Accounts')} aria-busy={busy} style={{ display: 'grid', gap: 6, margin: '8px 0' }}>
+        {display.accounts.map(item => <Button key={item.id} fill alignText="left" active={item.id === display.selected} aria-pressed={item.id === display.selected}
+          disabled={locked} onClick={() => this.choose(item.id)} style={{ height: 'auto', minWidth: 0, whiteSpace: 'normal', padding: 8,
+            border: `1px solid ${item.id === display.selected ? '#4c90d9' : 'rgba(127,127,127,.25)'}`,
+            backgroundColor: item.id === display.selected ? 'rgba(45,114,210,.13)' : 'transparent',
+            boxShadow: 'none', color: 'inherit' }}>
           <span style={{ display: 'block', textAlign: 'left', minWidth: 0, overflowWrap: 'anywhere' }}>
             <strong>{item.label}</strong>{' '}{item.active && <Tag minimal intent="success">{t('Active')}</Tag>}
-            {item.id === selected && <Tag minimal>{t('Selected')}</Tag>}
-            {item.id === lastFilledId && <Tag minimal intent="primary">{t('Last filled')}</Tag>}
-            <span style={{ display: 'block', opacity: 0.8 }}>{(showUsernames ? item.username : item.maskedUsername) || t('Username not set')}</span>
+            {item.id === lastFilledId && <Tag minimal intent="primary" title={t('Last filled marks the most recent successful plugin fill, not a verified DMM login.')}>{t('Last filled')}</Tag>}
+            <span style={{ display: 'block', opacity: 0.8 }}>{(display.showUsernames ? item.username : item.maskedUsername) || t('Username not set')}</span>
           </span>
         </Button>)}
       </div>
       {!editor && <div style={wrap}>
         <Button small intent="primary" disabled={locked || !account || !manualReady || !this.props.getService()} onClick={this.fillSelected}>{t('Fill login form')}</Button>
-        <Button small disabled={locked || !account} onClick={this.activate}>{t(account?.active ? 'Clear active' : 'Set active')}</Button>
+        <Button small disabled={locked || !account} onClick={this.activate}>{t(displayAccount?.active ? 'Clear active' : 'Set active')}</Button>
         <Button small icon="edit" disabled={locked || !account} onClick={this.startEdit}>{t('Edit')}</Button>
-        <Button small icon="trash" intent="danger" disabled={locked || !account} onClick={this.requestDelete}>{t('Delete')}</Button>
+        <Button small minimal icon="trash" intent="danger" disabled={locked || !account} onClick={this.requestDelete}>{t('Delete')}</Button>
       </div>}
-      {!editor && <p style={{ marginTop: 6, opacity: 0.8 }}>{t(!this.props.getService() ? 'Open the main poi plugin panel to fill the login form.' : manualReady ? 'DMM login form available. Fill replaces both fields.' : 'Waiting for validated DMM login form.')}</p>}
+      {!editor && <p style={{ margin: '6px 0', opacity: 0.8 }}>{t(!this.props.getService() ? 'Open the main poi plugin panel to fill the login form.' : manualReady ? 'Login form available.' : 'Waiting for validated DMM login form.')}</p>}
       {!editor && !manualReady && manualCheckAvailable && <Button small minimal disabled={busy || !!confirm} onClick={() => this.props.getService()?.refreshReadiness()}>{t('Check login form')}</Button>}
-      {editor && <div style={{ marginTop: 12 }}>
-        <Divider /><h5>{t(editor.kind === 'add' ? 'Add account' : 'Edit account')}</h5>
-        {['label','username','password'].map(field => <FormGroup key={field} label={t(field === 'label' ? 'Account label' : field === 'username' ? 'Username' : 'Password')}>
+      {editor && <div style={{ marginTop: 8 }}>
+        <Divider /><h5 style={{ margin: '8px 0' }}>{t(editor.kind === 'add' ? 'Add account' : 'Edit account')}</h5>
+        {['label','username','password'].map(field => <FormGroup style={{ marginBottom: 8 }} key={field} label={t(field === 'label' ? 'Account label' : field === 'username' ? 'Username' : 'Password')}>
           <InputGroup value={draft[field]} disabled={busy || !!confirm} autoComplete="off" spellCheck={false}
             aria-label={t(field === 'label' ? 'Account label' : field === 'username' ? 'Username' : 'Password')}
             type={field === 'password' && !showPassword ? 'password' : 'text'} onChange={this.changeDraft(field)}
             rightElement={field === 'password' ? <Button minimal small disabled={busy || !!confirm} onClick={() => this.setState({ showPassword: !showPassword })}>{t(showPassword ? 'Hide' : 'Show')}</Button> : undefined} />
         </FormGroup>)}
         {dirty && <p>{t('Unsaved changes. Autofill uses saved credentials only.')}</p>}
-        <div style={wrap}><Button intent="primary" disabled={busy || !!confirm || !dirty || !this.validDraft()} onClick={this.save}>{t('Save account')}</Button>
-          <Button disabled={busy || !!confirm} onClick={this.cancelEdit}>{t('Cancel')}</Button></div>
+        <div style={wrap}><Button small intent="primary" disabled={busy || !!confirm || !dirty || !this.validDraft()} onClick={this.save}>{t('Save account')}</Button>
+          <Button small disabled={busy || !!confirm} onClick={this.cancelEdit}>{t('Cancel')}</Button></div>
       </div>}
-      {confirm && <Callout intent="warning" style={{ marginTop: 10 }}>
-        {confirm.kind === 'delete' ? <><strong>{t('Delete account?')} {deleting?.label}</strong><p>{t('Your current DMM session will not be affected.')}{deleting?.active && ' ' + t('Automatic autofill will have no active account.')}</p></> :
-          <p>{t(confirm.kind === 'discard' ? 'Discard unsaved changes?' : confirm.kind === 'end-session' ? 'End session mode? All temporary accounts will be discarded.' : 'Enable session-only mode? A separate empty temporary account list will be used.')}</p>}
+      {confirm && <Callout intent="warning" icon={false} style={compactWarning}>
+        {confirm.kind === 'delete' ? <><strong>{t('Delete account?')} {deleting?.label}</strong><p style={{ margin: '4px 0' }}>{t('Your current DMM session will not be affected.')}{deleting?.active && ' ' + t('Automatic autofill will have no active account.')}</p></> :
+          <p style={{ margin: '0 0 6px' }}>{t(confirm.kind === 'discard' ? 'Discard unsaved changes?' : confirm.kind === 'end-session' ? 'End session mode? All temporary accounts will be discarded.' : 'Enable session-only mode? Account details entered in this mode will not be saved and will be discarded when poi closes or the plugin is disabled.')}</p>}
         <div style={wrap}><Button small intent="warning" disabled={busy} onClick={this.confirmAction}>{t('Confirm')}</Button><Button small disabled={busy} onClick={() => this.setState({ confirm: null }, this.flushAccountRefresh)}>{t('Cancel')}</Button></div>
       </Callout>}
       <Divider />
-      <p>{t('Active autofill account')}: <strong>{loaded ? active?.label || t('None') : t('Unknown')}</strong></p>
-      <p style={{ opacity: 0.8 }}>{t('Last filled marks the most recent successful plugin fill, not a verified DMM login.')}</p>
-      <Button small disabled={busy || !!editor || !!confirm || !this.props.getService()} onClick={this.requestMode}>{t(sessionMode ? 'End session mode and reload vault' : 'Enable session-only mode')}</Button>
+      <div style={{ ...wrap, justifyContent: 'space-between', margin: '8px 0' }}>
+        <span>{t('Active account')}</span><strong>{displayLoaded ? active?.label || t('None') : t('Unknown')}</strong>
+      </div>
+      <div style={{ ...wrap, margin: '8px 0' }}>
+        <Button small disabled={busy || !!editor || !!confirm || !this.props.getService()} onClick={this.requestMode}>{t(sessionMode ? 'End session mode and reload vault' : 'Enable session-only mode')}</Button>
+      </div>
       {!this.props.getService() && <p>{t('Open settings in the main poi window to use session mode.')}</p>}
-      <p style={{ marginTop: 12, opacity: 0.8 }}>{t('Manual login button click is required for security')}</p>
+      <div style={{ fontSize: '0.9em', opacity: 0.8, marginTop: 8 }}>
+        <div>{t('Manual login button click is required for security')}</div>
+      </div>
     </div>
   }
 }

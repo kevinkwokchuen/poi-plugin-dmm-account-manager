@@ -14,7 +14,7 @@ const ERROR_CODES = new Set([
   'DECRYPT_FAILED', 'RECORD_INVALID', 'ENCRYPT_FAILED', 'VERIFY_FAILED',
   'CONFIG_READ_FAILED', 'CONFIG_WRITE_FAILED', 'CONFIG_VERIFY_FAILED',
   'LEGACY_CLEANUP_FAILED', 'INVALID_CREDENTIALS', 'API_UNAVAILABLE',
-  'CONFIG_CHANGED', 'NO_ACTIVE_ACCOUNT', 'OPERATION_CANCELLED', 'TEMPORARY_UNAVAILABLE', 'STORAGE_TIMEOUT', 'ROTATION_REQUIRED'
+  'CONFIG_CHANGED', 'CONFIG_DISK_UNVERIFIED', 'CONFIG_PERSIST_UNCONFIRMED', 'NO_ACTIVE_ACCOUNT', 'OPERATION_CANCELLED', 'TEMPORARY_UNAVAILABLE', 'STORAGE_TIMEOUT', 'ROTATION_REQUIRED'
 ])
 
 function fail(code) {
@@ -152,12 +152,20 @@ async function decode(value, api) {
   return { vault: data, rewrite }
 }
 
-function commit(expected, replacement) {
-  const remote = require('@electron/remote')
-  const writer = remote.require(require('path').join(__dirname, 'vault-writer.cjs'))
-  const error = writer.commit(remote.require('./lib/config'), expected, replacement)
+function writerCall(method, expected, replacement) {
+  // A module lookup failure is known to precede any mutation. A remote call
+  // failure after invocation is not: the main process may have committed.
+  const { writer, config } = checked('CONFIG_READ_FAILED', () => {
+    const remote = require('@electron/remote')
+    return { writer: remote.require(require('path').join(__dirname, 'vault-writer.cjs')),
+      config: remote.require('./lib/config') }
+  })
+  const error = checked(method === 'commit' ? 'CONFIG_PERSIST_UNCONFIRMED' : 'CONFIG_DISK_UNVERIFIED', () =>
+    method === 'commit' ? writer.commit(config, expected, replacement) : writer.verify(config, expected))
   if (error) fail(error)
 }
+function commit(expected, replacement) { writerCall('commit', expected, replacement) }
+function verifyDisk(expected) { writerCall('verify', expected) }
 
 async function persist(vault, api, expected, active) {
   const data = JSON.stringify(vault)
@@ -184,6 +192,7 @@ function ensureUnchanged(expected) {
 async function readInternal(api, active) {
   ensureActive(active)
   const expected = snapshot()
+  verifyDisk(expected)
   if (expected.vault !== undefined) {
     const decoded = await retryTemporary(() => decode(expected.vault, api), active)
     ensureActive(active)
@@ -279,6 +288,7 @@ function read(operation, active = () => true) {
     const { vault, expected } = await readInternal(api, current)
     ensureActive(current)
     ensureUnchanged(expected)
+    verifyDisk(expected)
     return operation(vault, tokenFor(expected))
   })
 }

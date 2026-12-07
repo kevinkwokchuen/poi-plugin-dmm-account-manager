@@ -1,32 +1,43 @@
-# Third-party notices
+# Third-Party Notices
 
-## Original Auto Login
+DMM Account Manager incorporates and acknowledges the following open-source projects.
 
-- Author: Qi Zhu (zqigolden)
-- Source: https://github.com/zqigolden/poi-plugin-auto-login
-- License: MIT, as declared in the upstream README and package metadata.
-- This project is a modified fork; original authorship is retained. The upstream version is not represented as endorsing this fork.
+## Auto Login
 
-## DMM Region Redirect v1.1.1
+- **Author:** Qi Zhu (zqigolden)
+- **Project:** [poi-plugin-auto-login](https://github.com/zqigolden/poi-plugin-auto-login)
+- **License:** MIT
 
-- Maintainer: JKessvinJ
-- Source: https://github.com/kevinkwokchuen/poi-plugin-dmm-region-redirect
-- License: MIT. The original license is reproduced without alteration in `region-redirect/LICENSE`.
-- The five runtime library files are incorporated unchanged; the integration adapter manages the host lifecycle and standalone conflict protection.
+DMM Account Manager is derived from the original Auto Login plugin. Its functionality has been substantially extended to include encrypted credential storage, multiple account management, session-only mode, and an updated user interface.
+
+Original authorship and applicable licensing terms are retained.
+
+## DMM Region Redirect
+
+- **Maintainer:** JKessvinJ
+- **Project:** [poi-plugin-dmm-region-redirect](https://github.com/kevinkwokchuen/poi-plugin-dmm-region-redirect)
+- **Bundled version:** v1.1.1
+- **License:** MIT
+
+DMM Account Manager incorporates the Region Redirect library with an integration layer for plugin lifecycle management and compatibility.
+
+The original license is included in [region-redirect/LICENSE](region-redirect/LICENSE).
+
+DMM Region Redirect is also available as a standalone plugin.
 
 ## DMM Account
 
-- The separately audited `poi-plugin-dmm-account` v1.0.2 by 泉浅漪 informed account-management design discussions. It is not a bundled dependency. Package: https://www.npmjs.com/package/poi-plugin-dmm-account. The original MIT notice is included below as a precaution; review code provenance before final release.
+- **Author:** 泉浅漪
+- **Project:** [poi-plugin-dmm-account](https://www.npmjs.com/package/poi-plugin-dmm-account)
+- **Referenced version:** v1.0.2
+- **License:** MIT
 
-## Host libraries
+DMM Account was reviewed as a reference during the design of the account management interface and functionality. It is not bundled as a dependency of DMM Account Manager.
 
-React, React DOM, react-i18next, Blueprint and Electron APIs are supplied by poi or its environment; their separate licenses remain applicable. No additional runtime dependencies are bundled.
+The original license notice is retained below.
 
-Development was assisted by ChatGPT. This is an unofficial community plugin, not endorsed by DMM or poi.
+### DMM Account license
 
-## DMM Account original license notice
-
-```text
 MIT License
 
 Copyright (c) 2026 泉浅漪
@@ -48,4 +59,13 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-```
+
+## Host libraries
+
+DMM Account Manager uses libraries and APIs provided by poi and its application environment, including React, React DOM, react-i18next, Blueprint, Electron, and CSON (for read-only configuration verification).
+
+These components remain subject to their respective licenses.
+
+## Acknowledgements
+
+Development was assisted by ChatGPT.
