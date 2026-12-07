@@ -13,7 +13,7 @@ A plugin for [poi](https://github.com/poooi/poi) that manages DMM login credenti
 - Shows/hides password only in the account editor
 - Multi-language support (English and Chinese)
 - React-aware form handling to work with modern websites
-- Integrated stable Region Redirect v1.1.0 (see `region-redirect/README.md`), independent of the Autofill switch. Remove the standalone Region Redirect plugin and fully restart poi before using integrated recovery.
+- Integrated stable Region Redirect v1.1.1 (see `region-redirect/README.md`), independent of the Autofill switch. Remove the standalone Region Redirect plugin and fully restart poi before using integrated recovery.
 
 ## Usage
 

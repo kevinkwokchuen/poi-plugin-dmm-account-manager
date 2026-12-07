@@ -1,6 +1,16 @@
 # Integrated Region Redirect
 
-Runtime provenance: `poi-plugin-dmm-region-redirect` v1.1.0, supplied npm tarball; author JKessvinJ; MIT license (included verbatim). Upstream: https://github.com/kevinkwokchuen/poi-plugin-dmm-region-redirect. All five `lib/*.js` runtime files are unchanged. `integration.cjs` adapts only host lifecycle and standalone-package conflict checks; the standalone entry point and metadata are not imported. The original logging prefix, developer tracing flag and renderer startup marker are retained.
+Runtime provenance: `poi-plugin-dmm-region-redirect` v1.1.1, supplied accepted source ZIP; author JKessvinJ; MIT license (included verbatim). Upstream: https://github.com/kevinkwokchuen/poi-plugin-dmm-region-redirect. All five `lib/*.js` runtime files are unchanged. `integration.cjs` adapts only host lifecycle and standalone-package conflict checks; the standalone entry point and metadata are not imported. The original logging prefix, developer tracing flag and renderer startup marker are retained.
+
+## v1.1.1 — Post-login destination retention
+
+### Fixed
+- Fixed destination-aware recovery after DMM login when authentication proceeds through an opaque intermediate navigation.
+- Retained the validated destination throughout the login flow, with at most one retry following regional denial.
+
+### Compatibility
+- Preserves the v1.1.0 destination scope, retry limit and existing timeouts.
+- No additional runtime dependencies or changes to cookies, credentials or poi core.
 
 ## v1.1.0 — Destination-aware region recovery
 

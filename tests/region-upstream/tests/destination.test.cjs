@@ -37,3 +37,21 @@ test('unknown service fallback is limited to root or public route families',()=>
   assert.equal(validate('https://unknown.dmm.com/catalog/submit'),null)
   assert.deepEqual(validate('https://unknown.dmm.com/'),{url:'https://unknown.dmm.com/',kind:'fallback'})
 })
+
+const { isLoginTransit, loginDestinationEvidence } = require('../lib/destination')
+test('RC4 login family is neutral evidence, never a navigation target', () => {
+  for (const route of [
+    'https://accounts.dmm.com/service/login',
+    'https://accounts.dmm.com/service/login/password/anything?state=PRIVATE',
+    'https://accounts.dmm.com/service/login/unknown/future/step#PRIVATE'
+  ]) {
+    assert.equal(isLoginTransit(route), true)
+    assert.equal(validate(route), null)
+    assert.equal(login(route), null)
+  }
+})
+test('RC4 explicit invalid target signals conflict without retaining raw value', () => {
+  assert.deepEqual(loginDestinationEvidence(makeLogin('https://example.org/')), {url:null,kind:'invalid'})
+  assert.deepEqual(loginDestinationEvidence(makeLogin(game)+'#update'), {url:game,kind:'game'})
+  assert.equal(loginDestinationEvidence(makeLogin('PRIVATE_TOKEN')), null)
+})

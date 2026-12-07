@@ -1,6 +1,6 @@
 'use strict'
 const { NavigationContext } = require('./navigation-context')
-const { isRegionUnavailable, validateDestination, extractLoginDestination, matchesStartupRoute, startupURLClass, startupDestinationRelation, compatibleStartupRoute } = require('./destination')
+const { isRegionUnavailable, validateDestination, extractLoginDestination, matchesStartupRoute, startupURLClass, startupDestinationRelation, compatibleStartupRoute, isLoginTransit, loginDestinationEvidence } = require('./destination')
 const SELECTOR = 'webview.kancolle-webview'
 
 // Use the renderer's webview DOM events directly. No global WebContents scan,
@@ -31,7 +31,7 @@ function createRedirectService({ document, MutationObserver, now = () => Date.no
     if (b.timer !== null) clearTimer(b.timer)
     b.timer = null
   }
-  function reset(b) { cancel(b); b.attempt++; b.startup = false; b.startupSeeded = false; b.state.reset() }
+  function reset(b) { cancel(b); b.attempt++; b.startup = false; b.startupSeeded = false; b.startupTargetObserved = false; b.denialAt = null; b.state.reset() }
   function unbind() {
     if (!binding) return
     const b = binding
@@ -44,8 +44,8 @@ function createRedirectService({ document, MutationObserver, now = () => Date.no
     b.startup = startupAvailable && now() < startupDeadline
     b.startupSeeded = false
     b.startupSeen = false
-    b.startupLoginAnchored = false
-    b.startupOpaquePending = false
+    b.startupTargetObserved = false
+    b.denialAt = null
     b.startupTraceRemaining = b.startup ? 40 : 0
     startupAvailable = false // Only the first binding; never a replacement or re-enable.
     binding = b
@@ -63,7 +63,7 @@ function createRedirectService({ document, MutationObserver, now = () => Date.no
     // API, absent preceding entry or extra entries cannot veto startup alone.
     // If a different validated service is visible, or the user went back in
     // history, do not assume the configured homepage caused this denial.
-    function conflictingHistory() {
+    function conflictingHistory(target = startupDestination, anchored = b.startupTargetObserved) {
       try {
         const wc = view.getWebContents()
         if (wc.id !== b.id) return true
@@ -73,15 +73,15 @@ function createRedirectService({ document, MutationObserver, now = () => Date.no
         if (index <= 0) return false
         const previous = h.getEntryAtIndex(index - 1)?.url
         const dest = validateDestination(previous)
-        if (dest) return startupDestinationRelation(dest, startupDestination) === 'CONFLICT'
+        if (dest) return startupDestinationRelation(dest, target) === 'CONFLICT'
         // A known login URL can establish a conflicting target as well;
         // do not read or retain login tokens from ambiguous history.
-        const login = extractLoginDestination(previous)
-        if (login) return startupDestinationRelation(login, startupDestination) === 'CONFLICT'
+        const login = loginDestinationEvidence(previous)
+        if (login) return startupDestinationRelation(login, target) === 'CONFLICT'
         if (typeof previous === 'string' && previous !== 'about:blank' && !isRegionUnavailable(previous)) {
           // Query/fragment variants of the configured public page are not
           // a conflicting destination. Never use their parameters as a target.
-          return !matchesStartupRoute(previous, startupDestination)
+          return !(matchesStartupRoute(previous, target) || (anchored && isLoginTransit(previous)))
         }
       } catch (_) { /* optional evidence unavailable */ }
       return false
@@ -91,7 +91,7 @@ function createRedirectService({ document, MutationObserver, now = () => Date.no
         isRegionUnavailable(currentURL(view)) && !conflictingHistory()
     }
     function disarmStartup(code) {
-      if (b.startup) { b.startup = false; b.startupLoginAnchored = false; b.startupOpaquePending = false; emit(code) }
+      if (b.startup) { b.startup = false; b.startupTargetObserved = false; emit(code) }
     }
     // Report event and route class only, not URLs, parameters, IDs or errors.
     // Trace the short startup window so an unexpected live transition is
@@ -109,33 +109,14 @@ function createRedirectService({ document, MutationObserver, now = () => Date.no
       const login = extractLoginDestination(url)
       const relation = login && startupDestinationRelation(login, startupDestination)
       if (login) emit('STARTUP_LOGIN_' + relation)
-      // A matching explicit login destination can anchor a chain at its
-      // start or during a server redirect (including a missed initial start).
-      // An opaque account URL is transit evidence, never a target.
-      if (phase === 'start') {
-        if (b.startupOpaquePending) { disarmStartup('STARTUP_AUTH_RETURN_UNVERIFIED'); return }
-        b.startupLoginAnchored = !!login && relation !== 'CONFLICT'
-        b.startupOpaquePending = false
-      } else if (phase === 'redirect' && login && relation !== 'CONFLICT') {
-        b.startupLoginAnchored = true
-      }
-      if (phase === 'redirect' && b.startupLoginAnchored &&
-          startupURLClass(url, startupDestination) === 'OPAQUE_LOGIN') {
-        b.startupOpaquePending = true
-        emit('STARTUP_AUTH_BRIDGE')
-        return
-      }
-      if (b.startupOpaquePending) {
-        // Require an observed return to a compatible public game/service
-        // route in the same redirect chain. Do not retry on opaque denial,
-        // commit, or an unrelated destination.
-        if (phase === 'redirect' && !login && compatibleStartupRoute(url, startupDestination)) {
-          b.startupOpaquePending = false
-          emit('STARTUP_AUTH_RETURN_MATCH')
-        } else if (phase === 'redirect' && login && relation !== 'CONFLICT') {
-          return
-        } else {
-          disarmStartup('STARTUP_AUTH_RETURN_UNVERIFIED')
+      // An explicitly validated target is sufficient. Login-family URLs are
+      // neutral transit, never targets. No endpoint/return-chain state.
+      if (login && relation !== 'CONFLICT') b.startupTargetObserved = true
+      if (b.startupTargetObserved && isLoginTransit(url)) {
+        const explicit = loginDestinationEvidence(url)
+        if (!explicit || startupDestinationRelation(explicit, startupDestination) !== 'CONFLICT') {
+          b.startupSeen = true
+          if (!login) emit('STARTUP_DESTINATION_RETAINED')
           return
         }
       }
@@ -145,8 +126,10 @@ function createRedirectService({ document, MutationObserver, now = () => Date.no
       }
       if (isRegionUnavailable(url) || compatibleStartupRoute(url, startupDestination)) {
         b.startupSeen = true
-        // A committed document ends the server-redirect chain.
-        if (phase === 'commit' || phase === 'ready') b.startupLoginAnchored = false
+        // A completed public document ends an explicitly anchored flow.
+        // Keep the original initial homepage client-redirect allowance.
+        if (!login && !isRegionUnavailable(url) && b.startupTargetObserved &&
+            (phase === 'commit' || phase === 'ready')) disarmStartup('STARTUP_NAVIGATION_CHANGED')
         return
       }
       disarmStartup('STARTUP_NAVIGATION_CHANGED')
@@ -163,21 +146,14 @@ function createRedirectService({ document, MutationObserver, now = () => Date.no
       // A same-document update of the configured route is not a new
       // destination. For an already scheduled startup denial, a fragment or
       // query change on that same denial page cannot renew the retry budget.
-      if (inPage && (b.startup || b.startupSeeded)) {
-        if (b.startupSeeded && isRegionUnavailable(event.url) && isRegionUnavailable(currentURL(view))) return
-        if (b.startup && (compatibleStartupRoute(event.url, startupDestination) || isRegionUnavailable(event.url))) {
-          restrictStartup(event.url)
-          b.state.inPage() // ordinary evidence is still invalidated
-          return
-        }
-      }
+      if (inPage && b.startupSeeded && isRegionUnavailable(event.url) && isRegionUnavailable(currentURL(view))) return
       cancel(b)
       // Homepage recovery is only for the initial homepage/denial sequence.
       // Any other observed top-level navigation permanently disarms it.
       if (b.startupSeeded) { b.startupSeeded = false; b.state.clearEvidence() }
-      if (inPage) disarmStartup('STARTUP_NAVIGATION_CHANGED')
-      else restrictStartup(event.url, type)
-      if (inPage) b.state.inPage()
+      if (!inPage) b.denialAt = isRegionUnavailable(event.url) ? (b.denialAt ?? now()) : null
+      restrictStartup(event.url, inPage ? 'inPage' : type)
+      if (inPage) b.state.inPage(event.url)
       else b.state[type](event.url)
     }
     b.handlers = {
@@ -200,6 +176,7 @@ function createRedirectService({ document, MutationObserver, now = () => Date.no
         traceStartup('COMMIT', e.url)
         cancel(b)
         restrictStartup(e.url, 'commit')
+        b.denialAt = isRegionUnavailable(e.url) ? (b.denialAt ?? now()) : null
         if (b.startupSeeded) { b.startupSeeded = false; b.state.clearEvidence() }
         const wasRetrying = b.state.retrying
         b.state.commit(e.url)
@@ -214,7 +191,7 @@ function createRedirectService({ document, MutationObserver, now = () => Date.no
           traceStartup('FAIL', e.validatedURL)
           const expectedAbort = b.startup && e.errorCode === -3 &&
             compatibleStartupRoute(e.validatedURL, startupDestination)
-          if (!expectedAbort) disarmStartup('STARTUP_LOAD_FAILED')
+          if (!expectedAbort) { disarmStartup('STARTUP_LOAD_FAILED'); b.denialAt = null }
           b.startupSeeded = false; b.state.fail()
         }
       },
@@ -235,7 +212,6 @@ function createRedirectService({ document, MutationObserver, now = () => Date.no
         }
         if (b.timer !== null) return
         let plan = b.state.plan()
-        if (b.startupOpaquePending) disarmStartup('STARTUP_AUTH_RETURN_UNVERIFIED')
         if (!plan && b.startup) {
           b.startup = false // One startup opportunity, never re-arm from history.
           // A login start can be observed without its commit/redirect events.
@@ -247,13 +223,18 @@ function createRedirectService({ document, MutationObserver, now = () => Date.no
           if (canRecover && !b.state.consumed && !b.state.retrying && !b.state.blocked) {
             b.state.clearEvidence()
           }
-          if (canRecover && b.state.seedStartupDenial(startupDestination, startupDeadline)) {
+          if (canRecover && b.state.seedStartupDenial(startupDestination, startupDeadline, b.denialAt ?? now())) {
             b.startupSeeded = true
             emit('STARTUP_DESTINATION_RECOVERED')
             plan = b.state.plan()
           } else emit('STARTUP_CONTEXT_UNVERIFIED')
         }
         if (!plan) return
+        const checkHistory = b.state.context.login || b.state.continuationObserved
+        const target = { url: plan.url, kind: plan.kind }
+        if (checkHistory && conflictingHistory(target, true)) {
+          b.state.clearEvidence(); b.startup = false; emit('STARTUP_CONTEXT_UNVERIFIED'); return
+        }
         b.startup = false
         const expectedId = b.id
         b.timer = setTimer(() => {
@@ -261,6 +242,9 @@ function createRedirectService({ document, MutationObserver, now = () => Date.no
           if (!validBinding() || b.id !== expectedId || !isRegionUnavailable(currentURL(view))) return
           if (b.startupSeeded && !startupCanRecover()) {
             b.startupSeeded = false; b.state.clearEvidence(); emit('STARTUP_CONTEXT_UNVERIFIED'); return
+          }
+          if (checkHistory && conflictingHistory(target, true)) {
+            b.state.clearEvidence(); emit('STARTUP_CONTEXT_UNVERIFIED'); return
           }
           if (!b.state.consume(plan)) return
           b.startupSeeded = false

@@ -25,7 +25,7 @@ function install(host, extra = false) {
   fs.mkdirSync(location, { recursive: true })
   return location
 }
-function harness(t, { initial = 'about:blank', homepage = GAME, age = 60001, views = 1 } = {}) {
+function harness(t, { initial = 'about:blank', homepage = GAME, age = 60001, views = 1, debug = false } = {}) {
   let now = Date.now(), next = 0, observer = null, storeListener = null
   const timers = new Map(), sink = fakeSink(), loads = []
   const listeners = new Map()
@@ -46,7 +46,7 @@ function harness(t, { initial = 'about:blank', homepage = GAME, age = 60001, vie
       constructor(cb) { this.cb = cb; observer = this }
       observe() {} disconnect() { observer = null }
     } }
-  const service = createIntegratedRedirect(host, { sink,
+  const service = createIntegratedRedirect(host, { sink, env: { POI_DMM_REGION_REDIRECT_DEBUG: debug ? '1' : '0' },
     setTimer: (cb, delay) => { const id = ++next; timers.set(id, { cb, delay }); return id },
     clearTimer: id => timers.delete(id), subscribe: cb => { storeListener = cb; return () => { storeListener = null } } })
   t.after(() => service.stop())
@@ -192,4 +192,52 @@ test('redirect initialization error does not disable autofill', () => {
 })
 test('entry leaves autofill operational if standalone conflict blocks redirect', () => {
   const h=loadEntry({conflict:true});h.pluginDidLoad();h.toggle(true);h.pluginWillUnload();assert.deepEqual(h.events,['auto.enabled:false','redirect.blocked','auto.enabled:true','session.end','auto.destroy'])
+})
+
+// v1.1.1: reproduce the observed cold startup through the actual integration
+// adapter. Use fictional authentication URLs and a simulated main webview.
+const GAMES_HOME = 'https://games.dmm.com/'
+const OPAQUE_AUTH = 'https://accounts.dmm.com/service/login/password/authenticate'
+function coldLoginDenial(h, { direct = false } = {}) {
+  const login = 'https://accounts.dmm.com/service/login/password/=/path=' + encodeURIComponent(GAMES_HOME) + '/channel=games'
+  h.service.start()
+  h.emit('did-navigate', login)
+  h.emit('did-navigate-in-page', login)
+  h.emit('did-navigate-in-page', login)
+  h.emit('dom-ready')
+  h.emit('did-start-navigation', OPAQUE_AUTH)
+  if (!direct) h.emit('did-redirect-navigation', GAMES_HOME)
+  h.emit('did-redirect-navigation', DENIAL)
+  h.emit('did-navigate', DENIAL)
+  h.emit('dom-ready')
+}
+test('v1.1.1 integrated cold login retains destination through new opaque start and retries once', t => {
+  const h = harness(t, { age: 1, homepage: GAMES_HOME, debug: true })
+  coldLoginDenial(h)
+  assert.deepEqual([...h.timers.values()].map(t => t.delay), [250])
+  h.fire()
+  assert.deepEqual(h.loads, [GAMES_HOME])
+  assert.ok(h.sink.lines.some(x => x.endsWith('STARTUP_DESTINATION_RETAINED')))
+  h.emit('did-start-navigation', GAMES_HOME)
+  h.emit('did-redirect-navigation', DENIAL)
+  h.emit('did-navigate', DENIAL)
+  h.emit('dom-ready'); h.fire()
+  assert.deepEqual(h.loads, [GAMES_HOME])
+  assert.equal(h.sink.lines.filter(x => x.endsWith('GAME_RECOVERY_STARTED')).length, 1)
+})
+test('v1.1.1 integrated opaque login can lead directly to denial with retained destination', t => {
+  const h = harness(t, { age: 1, homepage: GAMES_HOME })
+  coldLoginDenial(h, { direct: true }); h.fire()
+  assert.deepEqual(h.loads, [GAMES_HOME])
+})
+test('v1.1.1 integrated pending post-login retry stops on unload or standalone conflict', t => {
+  for (const conflict of [false, true]) {
+    const h = harness(t, { age: 1, homepage: GAMES_HOME })
+    coldLoginDenial(h)
+    assert.equal(h.timers.size, 1)
+    if (conflict) install(h.host); else h.service.stop()
+    h.fire()
+    assert.deepEqual(h.loads, [])
+    assert.equal(h.listeners.size, 0)
+  }
 })

@@ -49,14 +49,39 @@ function validateDestination(value) {
   return { url: u.href, kind: 'fallback' }
 }
 
-function extractLoginDestination(value) {
-  const u = parse(value)
-  if (!u || u.hostname !== 'accounts.dmm.com' || /[?#]/.test(value)) return null
-  // Observed DMM syntax: /service/login/password/=/path=<encoded>/channel=games
-  // Exactly one encoded destination; unknown tokens/variants fail closed.
+function explicitLoginPath(u) {
+  if (!u || u.hostname !== 'accounts.dmm.com') return null
+  // Recognize only the existing explicit destination format, not opaque tokens.
   const match = /^\/service\/login\/password\/=\/path=([^/]+)(?:\/channel=[A-Za-z0-9_-]{1,64})?\/?$/.exec(u.pathname)
   if (!match) return null
-  try { return validateDestination(decodeURIComponent(match[1])) } catch (_) { return null }
+  try { return decodeURIComponent(match[1]) } catch (_) { return null }
+}
+
+function extractLoginDestination(value) {
+  const u = parse(value)
+  if (!u || /[?#]/.test(value)) return null
+  return validateDestination(explicitLoginPath(u))
+}
+
+// A neutral login context is not a retry destination. Only the exact HTTPS
+// account host and a segment-bounded login family are relevant; no endpoint,
+// query, or opaque token interpretation is needed for retention.
+function isLoginTransit(value) {
+  const u = parse(value)
+  return !!u && u.hostname === 'accounts.dmm.com' &&
+    (u.pathname === '/service/login' || u.pathname.startsWith('/service/login/'))
+}
+
+// An explicit destination in a same-document URL variant is evidence only.
+// Never establish a new target from a query/fragment-bearing URL.
+function loginDestinationEvidence(value) {
+  const u = parse(value)
+  const explicit = explicitLoginPath(u)
+  const destination = validateDestination(explicit)
+  // A recognizable but disallowed explicit URL is conflicting evidence,
+  // not opaque transit. Do not return or retain that URL.
+  return destination || (typeof explicit === 'string' && /^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(explicit)
+    ? { url: null, kind: 'invalid' } : null)
 }
 
 // Compare the public route, not its transient query or fragment. The
@@ -108,4 +133,4 @@ function startupURLClass(value, configured) {
   return 'EXTERNAL'
 }
 
-module.exports = { isRegionUnavailable, validateDestination, extractLoginDestination, matchesStartupRoute, startupURLClass, startupDestinationRelation, compatibleStartupRoute }
+module.exports = { isRegionUnavailable, validateDestination, extractLoginDestination, matchesStartupRoute, startupURLClass, startupDestinationRelation, compatibleStartupRoute, isLoginTransit, loginDestinationEvidence }
