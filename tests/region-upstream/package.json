@@ -1,0 +1,46 @@
+{
+  "name": "poi-plugin-dmm-region-redirect",
+  "version": "1.1.0",
+  "description": "Destination-aware recovery from DMM region-lock navigation in poi's main game webview.",
+  "main": "index.js",
+  "keywords": [
+    "poi",
+    "poi-plugin",
+    "kancolle",
+    "dmm",
+    "redirect"
+  ],
+  "author": {
+    "name": "JKessvinJ",
+    "url": "https://github.com/kevinkwokchuen"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kevinkwokchuen/poi-plugin-dmm-region-redirect.git"
+  },
+  "homepage": "https://github.com/kevinkwokchuen/poi-plugin-dmm-region-redirect#readme",
+  "bugs": {
+    "url": "https://github.com/kevinkwokchuen/poi-plugin-dmm-region-redirect/issues"
+  },
+  "files": [
+    "index.js",
+    "lib/",
+    "assets/i18n/",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "poiPlugin": {
+    "title": "DMM Region Redirect",
+    "description": "Retries the validated DMM destination once after regional denial.",
+    "icon": "fa/external-link",
+    "priority": 100,
+    "apiVer": {
+      "8.1.0-beta.4": "1.0.1"
+    }
+  }
+}

@@ -2,6 +2,7 @@ import React from 'react'
 import { withTranslation } from 'react-i18next'
 import AutoLoginService from './views/auto-login-service'
 import AccountPanel from './views/account-panel'
+import { createIntegratedRedirect } from './region-redirect/integration.cjs'
 import { PLUGIN_KEY, readCredentials, storageErrorCode, isAutofillEnabled, endSessionMode, subscribeStorageMode, subscribeAccountChanges } from './views/credential-storage'
 
 // Provide access to the existing service without exposing the game webview to UI code.
@@ -13,6 +14,7 @@ export const reactClass = withTranslation('poi-plugin-auto-login')(ConnectedPane
 // Service singleton. The config subscription lives for the entire plugin lifetime,
 // including while the internal autofill switch is off.
 let service = null
+let redirect = null
 let lifecycle = 0
 let configListener = null
 let unsubscribeMode = null
@@ -46,11 +48,33 @@ export const pluginDidLoad = () => {
   } catch (_) {
     pluginWillUnload()
     console.error('[auto-login] Error initializing service')
+    return
+  }
+  // Recovery is independent of Autofill and credential availability.
+  try {
+    if (window.isMain === true) {
+      // Subscribe only to plugin-list changes, not each unrelated Redux update.
+      const { store } = require('views/create-store')
+      redirect = createIntegratedRedirect(window, { subscribe: callback => {
+        let previous = store.getState().plugins
+        return store.subscribe(() => {
+          const next = store.getState().plugins
+          if (next !== previous) { previous = next; callback() }
+        })
+      } })
+      redirect.start()
+    }
+  } catch (_) {
+    if (redirect) redirect.stop()
+    redirect = null
+    console.warn('[DMM Region Redirect] INTEGRATION_INIT_FAILED')
   }
 }
 
 export const pluginWillUnload = () => {
   console.log('[auto-login] Plugin unloading')
+  if (redirect) redirect.stop()
+  redirect = null
   const instance = service
   service = null
   lifecycle++

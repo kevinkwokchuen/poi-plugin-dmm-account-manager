@@ -1,0 +1,17 @@
+'use strict'
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { startupOptions, POI_DEFAULT_HOMEPAGE } = require('../lib/startup-options')
+const createHost = (get, age=100) => ({config:{get},performance:{now:()=>age}})
+test('R3 uses the same absent-config default as poi core',()=>{const logs=[];const host=createHost((key,fallback)=>{assert.equal(key,'poi.misc.homepage');assert.equal(fallback,POI_DEFAULT_HOMEPAGE);return fallback});assert.deepEqual(startupOptions(host,x=>logs.push(x),()=>1000),{startupHomepage:POI_DEFAULT_HOMEPAGE,startupDeadline:60900});assert.deepEqual(logs,['STARTUP_ELIGIBLE'])})
+test('R3 accepts undefined from config API with explicit core default',()=>{assert.equal(startupOptions(createHost(()=>undefined)).startupHomepage,POI_DEFAULT_HOMEPAGE)})
+test('R3 custom validated homepage is preserved',()=>{const url='https://dlsoft.dmm.com/';assert.equal(startupOptions(createHost(()=>url)).startupHomepage,url)})
+test('R3 invalid custom homepage does not get replaced by default',()=>{const logs=[];assert.deepEqual(startupOptions(createHost(()=> 'https://example.org/'),x=>logs.push(x)),{});assert.deepEqual(logs,['STARTUP_HOMEPAGE_INVALID'])})
+test('R3 absent config API fails closed',()=>{const logs=[];assert.deepEqual(startupOptions({performance:{now:()=>0}},x=>logs.push(x)),{});assert.deepEqual(logs,['STARTUP_CONFIG_UNAVAILABLE'])})
+test('R3 configuration exception is sanitized',()=>{const logs=[];assert.deepEqual(startupOptions(createHost(()=>{throw Error('secret')}),x=>logs.push(x)),{});assert.deepEqual(logs,['STARTUP_CONFIG_UNAVAILABLE'])})
+test('R3 late activation never starts a fresh startup allowance',()=>{const logs=[];assert.deepEqual(startupOptions(createHost(()=>POI_DEFAULT_HOMEPAGE,60000),x=>logs.push(x)),{});assert.deepEqual(logs,['STARTUP_WINDOW_EXPIRED'])})
+test('R3 re-enable cannot renew startup eligibility',()=>{const logs=[];const host=createHost(()=>POI_DEFAULT_HOMEPAGE);startupOptions(host,x=>logs.push(x));assert.deepEqual(startupOptions(host,x=>logs.push(x)),{});assert.deepEqual(logs,['STARTUP_ELIGIBLE','STARTUP_ALREADY_CHECKED'])})
+
+test('R4 reads the same Redux homepage as the game component',()=>{const host={performance:{now:()=>100},getStore:key=>{assert.equal(key,'config.poi.misc.homepage');return 'https://dlsoft.dmm.com/'},config:{get:()=>{throw Error('must not use legacy')}}};assert.equal(startupOptions(host).startupHomepage,'https://dlsoft.dmm.com/')})
+test('R4 missing Redux setting uses poi core default',()=>{assert.equal(startupOptions({getStore:()=>undefined,performance:{now:()=>100}}).startupHomepage,POI_DEFAULT_HOMEPAGE)})
+test('R4 invalid Redux setting does not fall back to KanColle',()=>{assert.deepEqual(startupOptions({getStore:()=>null,performance:{now:()=>100}}),{})})
