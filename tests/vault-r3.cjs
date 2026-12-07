@@ -10,7 +10,9 @@ const load = new Function('require','__dirname','process',source.replaceAll('exp
 const values = new Map()
 const config = { get:k=>values.get(k), set:(k,v)=>values.set(k,v), delete:k=>values.delete(k) }
 const api = { isAsyncEncryptionAvailable:async()=>true, encryptStringAsync:async s=>Buffer.from(s), decryptStringAsync:async b=>({result:b.toString(),shouldReEncrypt:false}) }
-const remote = { safeStorage:api, require:n=>n==='./lib/config'?config:n==='lodash/invoke'?((o,m,k)=>o[m](k)):local(n) }
+const writer = local('./vault-writer.cjs')
+const readDisk = () => ({vault: values.get('poi-plugin-dmm-account-manager.credentialVault'), username: values.get('poi-plugin-dmm-account-manager.username'), password: values.get('poi-plugin-dmm-account-manager.password')})
+const remote = { safeStorage:api, require:n=>n==='./lib/config'?config:n==='lodash/invoke'?((o,m,k)=>o[m](k)):n.endsWith('vault-writer.cjs')?{verify:(c,e)=>writer.verify(c,e,readDisk),commit:(c,e,v)=>writer.commit(c,e,v,readDisk)}:local(n) }
 const instance = () => load(n=>n==='@electron/remote'?remote:local(n),dir,{platform:'win32'})
 async function run() {
   const a = { username:'first', password:'dummy' }, b = { username:'second', password:'dummy2' }

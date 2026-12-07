@@ -25,10 +25,18 @@ fs.mkdirSync(root, { recursive: true });
 app.setName('poi-auto-login-ci');
 app.setPath('userData', path.join(root, 'user-data'));
 if (process.platform === 'linux') app.commandLine.appendSwitch('password-store', 'basic');
-const file = path.join(root, 'config.json');
-let store = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
-function flush() { fs.writeFileSync(file, JSON.stringify(store), { mode: 0o600 }); }
-global.testConfig = { get: key => store[key], set: (key, value) => { store[key] = value; flush(); }, delete: key => { delete store[key]; flush(); } };
+// Use the same nested CSON representation and host path as poi, with dummy data.
+const cson = require('cson');
+global.EXROOT = root;
+global.ROOT = __dirname;
+const file = path.join(root, 'config.cson');
+let store = fs.existsSync(file) ? cson.parse(fs.readFileSync(file, 'utf8')) : {};
+if (store instanceof Error) throw Error('Invalid test configuration');
+function flush() { fs.writeFileSync(file, cson.stringify(store, undefined, 2), { mode: 0o600 }); }
+function split(key) { return key.split('.'); }
+global.testConfig = { get: key => { const [ns, field] = split(key); return store[ns]?.[field]; },
+  set: (key, value) => { const [ns, field] = split(key); (store[ns] ||= {})[field] = value; flush(); },
+  delete: key => { const [ns, field] = split(key); if (store[ns]) delete store[ns][field]; flush(); } };
 global.testInvoke = (object, method, key) => object[method](key);
 remoteMain.initialize();
 progress('remote main initialized; waiting for app ready');
