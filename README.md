@@ -1,6 +1,6 @@
 # poi-plugin-auto-login
 
-A plugin for [poi](https://github.com/poooi/poi) that automatically fills DMM login credentials for KanColle.
+A plugin for [poi](https://github.com/poooi/poi) that manages DMM login credentials and includes destination-aware Region Redirect recovery for the main game webview.
 
 ## Features
 
@@ -9,10 +9,11 @@ A plugin for [poi](https://github.com/poooi/poi) that automatically fills DMM lo
 - Partially masks usernames, with an optional temporary Show usernames switch
 - Explicitly fills the selected account on a validated DMM login page, without changing the active account or submitting the form
 - Synchronizes account lists across panels and offers contextual Retry on storage errors
-- Last filled badge records the most recent successful automatic or manual fill in memory, not authenticated identity
+- Last filled badge records the most recent successful automatic or manual fill (persisted in the encrypted vault in persistent mode), not authenticated identity
 - Shows/hides password only in the account editor
 - Multi-language support (English and Chinese)
 - React-aware form handling to work with modern websites
+- Integrated stable Region Redirect v1.1.1 (see `region-redirect/README.md`), independent of the Autofill switch. Remove the standalone Region Redirect plugin and fully restart poi before using integrated recovery.
 
 ## Usage
 
@@ -27,7 +28,7 @@ A plugin for [poi](https://github.com/poooi/poi) that automatically fills DMM lo
 
 ## Security Considerations
 
-- Stage 3B R3 development build: username and password are stored together in an encrypted, versioned credential record using Electron asynchronous safeStorage. This build targets poi 12.0.1 / Electron 44.
+- Stage 3D R1 development build: username and password are stored together in an encrypted, versioned credential record using Electron asynchronous safeStorage. This build targets poi 12.0.1 / Electron 44.
 - Existing plaintext settings are migrated after an encryption/decryption check. If secure storage fails, the plugin does not use plaintext for autofill; previously saved plaintext may remain until migration succeeds.
 - Existing backups or copies of poi configuration are not encrypted retroactively. The encrypted record may not be recoverable on another machine/account.
 - Encryption at rest does not protect credentials against malicious code running under the same Windows account or within poi.
@@ -43,6 +44,6 @@ A plugin for [poi](https://github.com/poooi/poi) that automatically fills DMM lo
 
 MIT
 
-### Stage 3B R3 development candidate
+### Stage 3D R1 development candidate
 
-Uses the accepted Stage 3A R3 V2 schema and encryption envelope unchanged. See `STAGE-3B-R3.md` for installation, acceptance and rollback. Manual fill and username visibility are available inside the plugin panel only. No webpage UI, navigation or session switching is introduced. The same compact layout is used in normal and detached panels. This is an unreleased candidate; do not publish to npm.
+Uses the accepted Stage 3B R3.1 credential storage, autofill and account panel unchanged. See `STAGE-3D-R1.md` for installation, acceptance and rollback. Region Redirect adds bounded destination-aware navigation recovery in the main game webview only; no webpage UI, session switching, login observation, cookie manipulation or core changes are introduced. This is an unreleased candidate; do not publish to npm.

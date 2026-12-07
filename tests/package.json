@@ -3,10 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "unit": "node unit.cjs && node vault-r3.cjs",
+    "unit": "node unit.cjs && node vault-r3.cjs && node --test region-integration.cjs && npm run region:upstream",
     "native:write": "electron native-main.cjs write",
     "native:read": "electron native-main.cjs read",
-    "native:probe": "electron native-main.cjs probe"
+    "native:probe": "electron native-main.cjs probe",
+    "region:upstream": "node --test region-upstream/tests/destination.test.cjs region-upstream/tests/logger.test.cjs region-upstream/tests/package.test.cjs region-upstream/tests/service.test.cjs region-upstream/tests/startup-options.test.cjs"
   },
   "devDependencies": {
     "@electron/remote": "2.1.3",
