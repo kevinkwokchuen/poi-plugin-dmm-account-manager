@@ -1,58 +1,74 @@
 {
-  "name": "poi-plugin-auto-login",
-  "version": "1.7.4",
-  "description": "A poi plugin for filling DMM login credentials using OS-backed encrypted storage. Manual submission required.",
+  "name": "poi-plugin-dmm-account-manager",
+  "version": "1.0.0-rc.1",
+  "description": "Encrypted DMM account management, credential autofill and destination-aware region recovery for poi.",
   "main": "index.es",
   "scripts": {
-    "lint": "eslint .",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "npm --prefix tests run unit"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/zqigolden/poi-plugin-auto-login.git"
+    "url": "git+https://github.com/kevinkwokchuen/poi-plugin-dmm-account-manager.git"
   },
   "keywords": [
     "poi-plugin",
     "kancolle",
-    "auto-login",
-    "credentials"
+    "dmm",
+    "account-manager",
+    "autofill",
+    "region-redirect"
   ],
   "author": {
-    "name": "Qi Zhu",
-    "url": "https://github.com/zqigolden"
+    "name": "JKessvinJ",
+    "url": "https://github.com/kevinkwokchuen"
   },
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/zqigolden/poi-plugin-auto-login/issues"
+    "url": "https://github.com/kevinkwokchuen/poi-plugin-dmm-account-manager/issues"
   },
-  "homepage": "https://github.com/zqigolden/poi-plugin-auto-login#readme",
+  "homepage": "https://github.com/kevinkwokchuen/poi-plugin-dmm-account-manager#readme",
   "dependencies": {},
   "peerDependencies": {
-    "react": ">=16.14.0",
-    "react-dom": ">=16.14.0",
-    "react-i18next": ">=11.15.3",
-    "@blueprintjs/core": ">=6.0.0 <7"
+    "react": ">=18.3.1 <19",
+    "react-dom": ">=18.3.1 <19",
+    "react-i18next": ">=17.0.6 <18",
+    "@blueprintjs/core": ">=6.12.1 <7"
   },
   "poiPlugin": {
-    "title": "Auto Login",
-    "description": "Auto login for DMM",
+    "title": "DMM Account Manager",
+    "description": "Encrypted DMM account management, credential autofill and destination-aware region recovery for poi.",
     "icon": "fa/sign-in",
     "priority": 100,
     "i18nDir": "./i18n",
-    "apiVer": {
-      "6.99.99": "1.0.0",
-      "7.0.0": "1.7.0",
-      "7.99.99": "1.7.4"
-    },
     "windowMode": false,
     "realClose": true,
-    "link": "https://github.com/zqigolden/poi-plugin-auto-login"
+    "link": "https://github.com/kevinkwokchuen/poi-plugin-dmm-account-manager"
   },
   "engines": {
-    "node": ">=12.0.0",
-    "npm": ">=6.0.0"
+    "node": ">=22",
+    "npm": ">=10"
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "contributors": [
+    {
+      "name": "Qi Zhu (original Auto Login)",
+      "url": "https://github.com/zqigolden"
+    }
+  ],
+  "files": [
+    "index.es",
+    "views/",
+    "i18n/",
+    "assets/i18n/",
+    "region-redirect/integration.cjs",
+    "region-redirect/lib/",
+    "region-redirect/LICENSE",
+    "region-redirect/README.md",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "THIRD-PARTY-NOTICES.md"
+  ]
 }

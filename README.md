@@ -1,49 +1,50 @@
-# poi-plugin-auto-login
+# DMM Account Manager
 
-A plugin for [poi](https://github.com/poooi/poi) that manages DMM login credentials and includes destination-aware Region Redirect recovery for the main game webview.
+An unofficial [poi](https://github.com/poooi/poi) plugin for encrypted DMM account management, credential autofill and destination-aware regional navigation recovery.
+
+> Release candidate 1.0.0-rc.1. Documentation and final UI review are pending; do not publish as stable yet.
+
+## Choose the plugin that suits you
+
+**DMM Account Manager bundles [DMM Region Redirect v1.1.1](https://github.com/kevinkwokchuen/poi-plugin-dmm-region-redirect).** If you only need regional navigation recovery (for example, you use one account and do not need credential storage or autofill), the standalone `poi-plugin-dmm-region-redirect` is a lightweight alternative. Use one recovery implementation, not both. The standalone package must be uninstalled, even if disabled, and poi fully restarted before integrated recovery can operate. Account management remains available if the integrated recovery service is blocked by a standalone installation.
 
 ## Features
 
-- Automatically fills username and password on DMM login page
-- Compact Blueprint account manager: add, edit, delete, select and designate the active account
-- Partially masks usernames, with an optional temporary Show usernames switch
-- Explicitly fills the selected account on a validated DMM login page, without changing the active account or submitting the form
-- Synchronizes account lists across panels and offers contextual Retry on storage errors
-- Last filled badge records the most recent successful automatic or manual fill (persisted in the encrypted vault in persistent mode), not authenticated identity
-- Shows/hides password only in the account editor
-- Multi-language support (English and Chinese)
-- React-aware form handling to work with modern websites
-- Integrated stable Region Redirect v1.1.1 (see `region-redirect/README.md`), independent of the Autofill switch. Remove the standalone Region Redirect plugin and fully restart poi before using integrated recovery.
+- Manage multiple labeled accounts with OS-backed encrypted credential storage where supported.
+- Automatically fill the designated active account on a validated DMM login form; alternatively, explicitly fill the selected account, even with Autofill off.
+- Mask usernames by default; reveal saved usernames temporarily. Passwords are shown only on explicit request in the account editor.
+- Persist the Last filled badge for successful automatic or manual fills in encrypted storage. It is not verification of the currently authenticated account.
+- Session-only mode keeps temporary credentials in memory and preserves any persistent vault.
+- Integrated destination-aware Region Redirect, independent of Autofill, with bounded recovery in the main game webview.
+- English and Simplified Chinese interface.
+
+## Installation and upgrade
+
+The intended package name is `poi-plugin-dmm-account-manager`. This candidate is for local testing; follow release instructions once the stable package is published.
+
+If upgrading from Auto Login or a development build, completely exit poi and back up its configuration securely. Disable or uninstall the original Auto Login plugin before using the new package; running both autofill services together is unsupported. This is a distinct package and uses a **new configuration namespace**. Existing `poi-plugin-auto-login` credentials, settings and history are not imported, overwritten or removed by the new plugin. You must add accounts again and review the Autofill setting. Keep your old encrypted configuration backup securely until you have verified the new installation. Old plaintext credentials, if any, are not removed by this plugin. Never upload a real config or vault to GitHub.
+
+The standalone Region Redirect package must be removed and poi restarted for integrated recovery. No automatic uninstall or migration is performed. The built-in regional cookie option and Let Me In remain independent and unchanged.
 
 ## Usage
 
-1. Open poi settings
-2. Navigate to the Auto Login plugin settings
-3. Add an account, or select an existing account and click Edit. Enter a label, DMM username and password, then click Save account. The first account becomes active automatically.
-4. Select an account and click Set active to designate it for future automatic autofill. Selecting an account alone does not switch accounts.
-5. Enable the plugin
-6. When you open the game and encounter the DMM login page, credentials will be filled automatically
-7. To fill a different saved account, select it in the panel and click Fill login form. The plugin must be enabled and the DMM login form must pass validation; the Autofill toggle controls automatic population only. This explicitly replaces both fields without changing the active account.
-8. Click the login button manually to complete the login process
+1. Open the DMM Account Manager plugin in poi and add a labeled account. The first saved account becomes active automatically.
+2. Use Set active to designate the default account for automatic autofill. Selecting or activating an account does not switch your authenticated DMM session.
+3. Turn Autofill on or off as desired. On a validated login form, Fill login form explicitly replaces both fields with the selected saved account, independent of Autofill.
+4. Review the form and manually click DMM's login button. The plugin does not submit the form or change remember-me.
 
-## Security Considerations
+## Security and platform compatibility
 
-- Stage 3D R1 development build: username and password are stored together in an encrypted, versioned credential record using Electron asynchronous safeStorage. This build targets poi 12.0.1 / Electron 44.
-- Existing plaintext settings are migrated after an encryption/decryption check. If secure storage fails, the plugin does not use plaintext for autofill; previously saved plaintext may remain until migration succeeds.
-- Existing backups or copies of poi configuration are not encrypted retroactively. The encrypted record may not be recoverable on another machine/account.
-- Encryption at rest does not protect credentials against malicious code running under the same Windows account or within poi.
-- Windows persistent storage is supported; macOS persistent storage is enabled for testing (runtime unverified). Linux persistent storage is blocked until the async key provider can be verified; a successful round trip or legacy backend label is insufficient. Optional session-only mode uses memory, never writes credentials to configuration, and preserves any existing vault. It is cleared on plugin unload/poi exit; this is not a guarantee of memory zeroization or protection against OS paging/crash dumps. Temporarily unavailable storage is retried twice; encryption calls have a timeout. Key rotation replaces a vault only after verifying fresh ciphertext. No plaintext fallback. See CI-SETUP.md for cross-platform test instructions.
-- Only use this plugin on personal devices
-- Manual login button click is required for security
+- Targets poi 12.0.1 / Electron 44. Windows has live acceptance on the frozen functional baseline; this renamed candidate still requires acceptance. macOS persistent storage is enabled but full poi runtime acceptance remains unverified. Linux persistent storage fails closed; explicit session-only mode is available.
+- The V2 vault uses Electron asynchronous safeStorage; no plaintext fallback. Encryption at rest does not protect against malicious software running under your OS account or within poi. Encrypted records may not be recoverable on another device or OS account.
+- Session-only data is cleared on plugin unload or exit; this is not guaranteed memory zeroization or protection from paging or crash dumps.
+- Use on trusted personal devices. Never share passwords, configurations, vault files, cookies or login URLs. Manual submission is required.
+- Region Redirect performs bounded navigation recovery only; it does not change cookies or credentials and cannot guarantee regional access. Respect applicable service terms. See [integrated Region Redirect documentation](region-redirect/README.md).
 
-## Disclaimer
+## Known limitations
 
-**This code is entirely generated by AI. The authors do not take responsibility for any consequences resulting from its use.**
+No automated logout, account switching, inferred authenticated identity, unsaved account observation, or expansion to external browsing windows. These features are not part of the initial release. Disabling the whole plugin stops both autofill and integrated recovery; turning off Autofill does not stop manual fill or Region Redirect.
 
-## License
+## Credits and license
 
-MIT
-
-### Stage 3D R1 development candidate
-
-Uses the accepted Stage 3B R3.1 credential storage, autofill and account panel unchanged. See `STAGE-3D-R1.md` for installation, acceptance and rollback. Region Redirect adds bounded destination-aware navigation recovery in the main game webview only; no webpage UI, session switching, login observation, cookie manipulation or core changes are introduced. This is an unreleased candidate; do not publish to npm.
+Maintained by JKessvinJ with ChatGPT assistance. Forked from [Auto Login](https://github.com/zqigolden/poi-plugin-auto-login) by Qi Zhu; includes Region Redirect v1.1.1. MIT; see [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Unofficial software; use at your own discretion.

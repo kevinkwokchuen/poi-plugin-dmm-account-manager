@@ -9,7 +9,7 @@ import { PLUGIN_KEY, readCredentials, storageErrorCode, isAutofillEnabled, endSe
 const getService = () => service
 const getLifecycle = () => lifecycle
 const ConnectedPanel = props => <AccountPanel {...props} getService={getService} getLifecycle={getLifecycle} />
-export const reactClass = withTranslation('poi-plugin-auto-login')(ConnectedPanel)
+export const reactClass = withTranslation('poi-plugin-dmm-account-manager')(ConnectedPanel)
 
 // Service singleton. The config subscription lives for the entire plugin lifetime,
 // including while the internal autofill switch is off.

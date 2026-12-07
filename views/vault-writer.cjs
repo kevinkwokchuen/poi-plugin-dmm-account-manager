@@ -1,7 +1,7 @@
 // This module executes in Electron main. All comparisons and mutations finish
 // in one synchronous call, including cleanup after a verified replacement.
 exports.commit = function commit(config, expected, replacement) {
-  const base = 'poi-plugin-auto-login.'
+  const base = 'poi-plugin-dmm-account-manager.'
   const vault = base + 'credentialVault'
   const user = base + 'username'
   const pass = base + 'password'

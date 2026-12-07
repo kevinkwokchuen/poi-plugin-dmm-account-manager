@@ -3,7 +3,7 @@
 const accounts = require('./account-vault.cjs')
 const { Buffer } = require('buffer')
 
-export const PLUGIN_KEY = 'poi-plugin-auto-login'
+export const PLUGIN_KEY = 'poi-plugin-dmm-account-manager'
 const VAULT_KEY = `${PLUGIN_KEY}.credentialVault`
 const USER_KEY = `${PLUGIN_KEY}.username`
 const PASS_KEY = `${PLUGIN_KEY}.password`

@@ -14,7 +14,7 @@ const remote = { safeStorage:api, require:n=>n==='./lib/config'?config:n==='loda
 const instance = () => load(n=>n==='@electron/remote'?remote:local(n),dir,{platform:'win32'})
 async function run() {
   const a = { username:'first', password:'dummy' }, b = { username:'second', password:'dummy2' }
-  const key = 'poi-plugin-auto-login.credentialVault'
+  const key = 'poi-plugin-dmm-account-manager.credentialVault'
   values.set(key,'safeStorage:v1:'+Buffer.from(JSON.stringify({version:1,credentials:a})).toString('base64'))
   const s = instance()
   assert.deepEqual(await s.readCredentials(),a)
