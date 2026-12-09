@@ -1,6 +1,6 @@
 {
   "name": "poi-plugin-dmm-account-manager",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Encrypted DMM account management, credential autofill and destination-aware region recovery for poi.",
   "main": "index.es",
   "scripts": {
@@ -42,7 +42,8 @@
     "i18nDir": "./i18n",
     "windowMode": false,
     "realClose": true,
-    "link": "https://github.com/kevinkwokchuen/poi-plugin-dmm-account-manager"
+    "link": "https://github.com/kevinkwokchuen/poi-plugin-dmm-account-manager",
+    "dmmRegionRedirectCoexistence": 1
   },
   "engines": {
     "node": ">=22",
@@ -63,6 +64,7 @@
     "i18n/",
     "region-redirect/integration.cjs",
     "region-redirect/lib/",
+    "coexistence/",
     "region-redirect/LICENSE",
     "region-redirect/README.md",
     "README.md",

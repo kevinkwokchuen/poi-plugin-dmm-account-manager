@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "unit": "node unit.cjs && node vault-r3.cjs && node --test disk-verification.cjs && node --test region-integration.cjs && npm run region:upstream",
+    "unit": "node unit.cjs && node vault-r3.cjs && node --test disk-verification.cjs && node --test region-integration.cjs && npm run region:upstream && node --test coexistence/contract.test.cjs coexistence/identity.test.cjs coexistence/adapter.test.cjs coexistence/reconciliation-probes.test.cjs coexistence/rr-r3-extra-review.test.cjs && node --test entry-lifecycle.test.cjs simple-entrypoint.test.cjs compatibility.test.cjs continuity.test.cjs",
     "native:write": "electron native-main.cjs write",
     "native:read": "electron native-main.cjs read",
     "native:probe": "electron native-main.cjs probe",
