@@ -3,6 +3,20 @@ const { NavigationContext } = require('./navigation-context')
 const { isRegionUnavailable, validateDestination, extractLoginDestination, matchesStartupRoute, startupURLClass, startupDestinationRelation, compatibleStartupRoute, isLoginTransit, loginDestinationEvidence } = require('./destination')
 const SELECTOR = 'webview.kancolle-webview'
 
+// Match only reproducible, parameter-free public login identities. Retain a
+// fixed form and the already validated destination, never a raw login URL.
+// Other encodings/channels remain on the original fail-closed path.
+const LOGIN_FORMS = ['', '/', '/channel=games', '/channel=games/']
+function publicLoginURL(context, form) {
+  return 'https://accounts.dmm.com/service/login/password/=/path=' +
+    encodeURIComponent(context.url) + form
+}
+function publicLoginForm(url, context) {
+  if (!context?.login) return null
+  const prefix = publicLoginURL(context, '')
+  return LOGIN_FORMS.find(form => url === prefix + form) ?? null
+}
+
 // Use the renderer's webview DOM events directly. No global WebContents scan,
 // remote listeners, guest script injection, or polling.
 function createRedirectService({ document, MutationObserver, now = () => Date.now(),
@@ -31,7 +45,7 @@ function createRedirectService({ document, MutationObserver, now = () => Date.no
     if (b.timer !== null) clearTimer(b.timer)
     b.timer = null
   }
-  function reset(b) { cancel(b); b.attempt++; b.startup = false; b.startupSeeded = false; b.startupTargetObserved = false; b.denialAt = null; b.state.reset() }
+  function reset(b) { cancel(b); b.attempt++; b.startup = false; b.startupSeeded = false; b.startupTargetObserved = false; b.denialAt = null; b.abortCandidate = null; b.state.reset() }
   function unbind() {
     if (!binding) return
     const b = binding
@@ -46,15 +60,16 @@ function createRedirectService({ document, MutationObserver, now = () => Date.no
     b.startupSeen = false
     b.startupTargetObserved = false
     b.denialAt = null
+    b.abortCandidate = null
     b.startupTraceRemaining = b.startup ? 40 : 0
     startupAvailable = false // Only the first binding; never a replacement or re-enable.
     binding = b
     // Require live selector membership and the same guest identity before any
     // action. Events prior to attachment may lack an id; never recover then.
     function validBinding() {
-      if (!active || binding !== b || b.dead || findView() !== view) return false
+      if (!active || binding !== b || b.dead || findView() !== view) { b.abortCandidate = null; return false }
       const id = idOf(view)
-      if (id === null) return false
+      if (id === null) { b.abortCandidate = null; return false }
       if (b.id !== null && b.id !== id) reset(b)
       b.id = id
       return true
@@ -139,9 +154,55 @@ function createRedirectService({ document, MutationObserver, now = () => Date.no
       if (!b.startup && !b.state.plan()) return
       try { if (view.isLoading() === false) b.handlers['dom-ready']() } catch (_) { /* wait for real dom-ready */ }
     }
+    // Recognize only the N3-shaped observed chain: explicit login start and
+    // commit, distinct opaque login start, direct denial redirect, then the
+    // old document's abort before successor commit/readiness. No request ID
+    // exists in these webview events. Never reconstruct cleared evidence.
+    function eligibleAbortContext() {
+      const state = b.state
+      return !b.startup && !b.startupSeeded && !state.retrying && !state.blocked &&
+        !state.consumed && state.context?.login
+    }
+    function observeAbortNavigation(url, type) {
+      const previous = b.abortCandidate
+      b.abortCandidate = null
+      if (!eligibleAbortContext()) return
+      const context = b.state.context
+      if (type === 'start') {
+        if (previous?.phase === 'committed' && previous.context === context &&
+            isLoginTransit(url) && !loginDestinationEvidence(url) &&
+            url !== publicLoginURL(context, previous.form)) {
+          previous.phase = 'successor'; b.abortCandidate = previous
+        } else {
+          const form = publicLoginForm(url, context)
+          if (form !== null) b.abortCandidate = { context, form, phase: 'started' }
+        }
+      } else if (type === 'redirect' && previous?.phase === 'successor' &&
+          previous.context === context && isRegionUnavailable(url) && b.state.denialAt !== null) {
+        previous.phase = 'denial'; b.abortCandidate = previous
+      }
+    }
+    function observeAbortCommit(url) {
+      const previous = b.abortCandidate
+      b.abortCandidate = null
+      if (previous?.phase === 'started' && eligibleAbortContext() &&
+          previous.context === b.state.context && url === publicLoginURL(previous.context, previous.form)) {
+        previous.phase = 'committed'; b.abortCandidate = previous
+      }
+    }
+    function supersededAbort(event) {
+      const previous = b.abortCandidate
+      b.abortCandidate = null // One use; repeated/ambiguous aborts still fail closed.
+      return event.errorCode === -3 && previous?.phase === 'denial' &&
+        eligibleAbortContext() && previous.context === b.state.context &&
+        b.timer === null && b.state.denialAt !== null && !b.state.committedDenial &&
+        event.validatedURL === publicLoginURL(previous.context, previous.form) && b.state.valid()
+    }
     function navigation(event, type) {
-      if (!event || event.isMainFrame !== true || typeof event.url !== 'string' || !validBinding()) return
+      if (event?.isMainFrame === false) return
+      if (event?.isMainFrame !== true || typeof event.url !== 'string' || !validBinding()) { b.abortCandidate = null; return }
       const inPage = type === 'inPage' || event.isInPlace === true || event.isSameDocument === true
+      if (inPage) b.abortCandidate = null
       traceStartup(inPage ? 'IN_PAGE' : type === 'start' ? 'START' : 'REDIRECT', event.url)
       // A same-document update of the configured route is not a new
       // destination. For an already scheduled startup denial, a fragment or
@@ -154,10 +215,14 @@ function createRedirectService({ document, MutationObserver, now = () => Date.no
       if (!inPage) b.denialAt = isRegionUnavailable(event.url) ? (b.denialAt ?? now()) : null
       restrictStartup(event.url, inPage ? 'inPage' : type)
       if (inPage) b.state.inPage(event.url)
-      else b.state[type](event.url)
+      else {
+        b.state[type](event.url)
+        observeAbortNavigation(event.url, type)
+      }
     }
     b.handlers = {
       'did-attach': () => {
+        b.abortCandidate = null
         const id = idOf(view)
         if (b.dead && id !== null && id !== b.id) { reset(b); b.dead = false; b.id = id }
         if (validBinding()) {
@@ -172,7 +237,8 @@ function createRedirectService({ document, MutationObserver, now = () => Date.no
       'did-redirect-navigation': e => navigation(e, 'redirect'),
       'did-navigate': e => {
         // This webview event is main-frame-only by Electron's contract.
-        if (!e || e.isMainFrame === false || typeof e.url !== 'string' || !validBinding()) return
+        if (e?.isMainFrame === false) return
+        if (!e || typeof e.url !== 'string' || !validBinding()) { b.abortCandidate = null; return }
         traceStartup('COMMIT', e.url)
         cancel(b)
         restrictStartup(e.url, 'commit')
@@ -180,11 +246,14 @@ function createRedirectService({ document, MutationObserver, now = () => Date.no
         if (b.startupSeeded) { b.startupSeeded = false; b.state.clearEvidence() }
         const wasRetrying = b.state.retrying
         b.state.commit(e.url)
+        observeAbortCommit(e.url)
         if (wasRetrying && b.state.blocked && isRegionUnavailable(e.url)) emit('RETRY_LIMIT_REACHED')
       },
       'did-navigate-in-page': e => navigation(e, 'inPage'),
       'did-fail-load': e => {
+        if (e?.isMainFrame !== true && e?.isMainFrame !== false) b.abortCandidate = null
         if (e?.isMainFrame === true && validBinding()) {
+          if (supersededAbort(e)) return
           cancel(b)
           // A superseded initial homepage request may report ERR_ABORTED.
           // Keep only the startup evidence, never an ordinary retry budget.
@@ -195,9 +264,10 @@ function createRedirectService({ document, MutationObserver, now = () => Date.no
           b.startupSeeded = false; b.state.fail()
         }
       },
-      'did-stop-loading': startupReadyCheck,
+      'did-stop-loading': () => { b.abortCandidate = null; startupReadyCheck() },
       'dom-ready': () => {
         if (!validBinding()) return
+        b.abortCandidate = null
         const url = currentURL(view)
         traceStartup('READY', url)
         if (!url) { reset(b); return }

@@ -1,0 +1,2282 @@
+{
+  "schema": 1,
+  "description": "Portable coordinator state-machine cases. Peer verdicts are synthetic adapter proof outputs, not real host evidence.",
+  "cases": [
+    {
+      "id": "RR alone",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "RR",
+          "expect": false
+        },
+        {
+          "action": "start",
+          "role": "RR",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "invalidate",
+          "role": "RR",
+          "reason": "NONE",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "RR",
+          "expect": false
+        },
+        {
+          "action": "release",
+          "role": "RR",
+          "verdict": "cleaned",
+          "expect": true
+        },
+        {
+          "action": "retire",
+          "role": "RR",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "id": "RR peer positively inactive",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "inactive",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "RR",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "RR",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "id": "RR unverified peer blocks",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "unknown",
+          "expect": false
+        }
+      ]
+    },
+    {
+      "id": "RR clean solo toggle no second startup",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "RR",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "invalidate",
+          "role": "RR",
+          "reason": "NONE",
+          "expect": true
+        },
+        {
+          "action": "release",
+          "role": "RR",
+          "verdict": "cleaned",
+          "expect": true
+        },
+        {
+          "action": "retire",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "RR",
+          "expect": true,
+          "startup": false
+        },
+        {
+          "action": "running",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "RR",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "id": "AM alone",
+      "steps": [
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "AM",
+          "expect": false
+        },
+        {
+          "action": "start",
+          "role": "AM",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "invalidate",
+          "role": "AM",
+          "reason": "NONE",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "AM",
+          "expect": false
+        },
+        {
+          "action": "release",
+          "role": "AM",
+          "verdict": "cleaned",
+          "expect": true
+        },
+        {
+          "action": "retire",
+          "role": "AM",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "id": "AM peer positively inactive",
+      "steps": [
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "inactive",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "AM",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "AM",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "id": "AM unverified peer blocks",
+      "steps": [
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "unknown",
+          "expect": false
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "legacy-blocked",
+          "expect": false
+        }
+      ]
+    },
+    {
+      "id": "AM clean solo toggle no second startup",
+      "steps": [
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "AM",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "invalidate",
+          "role": "AM",
+          "reason": "NONE",
+          "expect": true
+        },
+        {
+          "action": "release",
+          "role": "AM",
+          "verdict": "cleaned",
+          "expect": true
+        },
+        {
+          "action": "retire",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "AM",
+          "expect": true,
+          "startup": false
+        },
+        {
+          "action": "running",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "AM",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "id": "legacy AM cold guard fallback",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "legacy-blocked",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "RR",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "check",
+          "state": {
+            "ownerRole": "RR",
+            "coexistenceSeen": true,
+            "RRPhase": "running"
+          }
+        }
+      ]
+    },
+    {
+      "id": "legacy AM disk identity alone not eligible",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "unverified-legacy",
+          "expect": false
+        }
+      ]
+    },
+    {
+      "id": "new pair AM registers first",
+      "steps": [
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "suppressed",
+          "expect": false
+        },
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "phase": "suppressed",
+            "intent": "yield",
+            "reason": "PEER_PREFERRED"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "suppressed",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "AM",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "check",
+          "state": {
+            "ownerRole": "AM",
+            "RRPhase": "suppressed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "new pair RR registers first",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "preferred",
+          "expect": false
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "phase": "suppressed",
+            "intent": "yield",
+            "reason": "PEER_PREFERRED"
+          },
+          "expect": true
+        },
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "suppressed",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "AM",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "AM",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "id": "neither enabled no registration no owner",
+      "steps": [
+        {
+          "action": "check",
+          "state": {
+            "ownerRole": null,
+            "everAttemptedStart": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "legacy RR blocks AM even if marked disabled",
+      "steps": [
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "legacy-blocked",
+          "expect": false
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "unknown",
+          "expect": false
+        }
+      ]
+    },
+    {
+      "id": "compatible suppression requires actual inactive record",
+      "steps": [
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "suppressed",
+          "expect": false
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "absent",
+          "expect": false
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "inactive",
+          "expect": false
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "phase": "suppressed",
+            "intent": "yield",
+            "reason": "PEER_PREFERRED"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "suppressed",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "id": "compatible suppression requires correct peer token and build",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "phase": "suppressed",
+            "intent": "yield",
+            "reason": "PEER_PREFERRED"
+          },
+          "expect": true
+        },
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "suppressed",
+          "expect": false,
+          "wrongToken": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "suppressed",
+          "expect": false,
+          "wrongBuild": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "suppressed",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "id": "AM disable after ownership needs restart",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "phase": "suppressed",
+            "intent": "yield",
+            "reason": "PEER_PREFERRED"
+          },
+          "expect": true
+        },
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "suppressed",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "AM",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "invalidate",
+          "role": "AM",
+          "reason": "RESTART_REQUIRED",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "AM",
+          "expect": false
+        },
+        {
+          "action": "release",
+          "role": "AM",
+          "verdict": "cleaned",
+          "expect": true
+        },
+        {
+          "action": "retire",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "phase": "waiting",
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "inactive",
+          "expect": false
+        },
+        {
+          "action": "check",
+          "state": {
+            "ownerRole": null,
+            "restartRequired": true,
+            "everAttemptedStart": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "RR solo then AM enabled cross transfer held",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "RR",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "invalidate",
+          "role": "RR",
+          "reason": "NONE",
+          "expect": true
+        },
+        {
+          "action": "release",
+          "role": "RR",
+          "verdict": "cleaned",
+          "expect": true
+        },
+        {
+          "action": "retire",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "absent",
+          "expect": false
+        },
+        {
+          "action": "check",
+          "state": {
+            "ownerRole": null,
+            "restartRequired": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "first claim no attempt can change owner after positive proof",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "invalidate",
+          "role": "RR",
+          "reason": "NONE",
+          "expect": true
+        },
+        {
+          "action": "release",
+          "role": "RR",
+          "verdict": "never-created",
+          "expect": true
+        },
+        {
+          "action": "retire",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "AM",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "AM",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "id": "restart hold survives retire before any attempt",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "hold",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "retire",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "absent",
+          "expect": false
+        },
+        {
+          "action": "check",
+          "state": {
+            "restartRequired": true,
+            "everAttemptedStart": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "hot peer invalidation revokes dispatch but retains retiring lease",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "RR",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "RR",
+          "expect": false,
+          "peer": "unknown"
+        },
+        {
+          "action": "check",
+          "state": {
+            "ownerRole": "RR",
+            "RRPhase": "stopping",
+            "restartRequired": true,
+            "dispatchValid": false
+          }
+        },
+        {
+          "action": "release",
+          "role": "RR",
+          "verdict": "cleaned",
+          "expect": true
+        },
+        {
+          "action": "retire",
+          "role": "RR",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "id": "cleanup uncertain never release even on later clean-looking proof",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "RR",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "invalidate",
+          "role": "RR",
+          "reason": "NONE",
+          "expect": true
+        },
+        {
+          "action": "release",
+          "role": "RR",
+          "verdict": "failed",
+          "expect": false
+        },
+        {
+          "action": "release",
+          "role": "RR",
+          "verdict": "cleaned",
+          "expect": false
+        },
+        {
+          "action": "retire",
+          "role": "RR",
+          "expect": false
+        },
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": false
+        },
+        {
+          "action": "check",
+          "state": {
+            "ownerRole": "RR",
+            "uncertain": true,
+            "RRPhase": "uncertain",
+            "restartRequired": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "initialization failure latches uncertainty",
+      "steps": [
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "AM",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "AM",
+          "verdict": "failed",
+          "expect": false
+        },
+        {
+          "action": "dispatch",
+          "role": "AM",
+          "expect": false
+        },
+        {
+          "action": "release",
+          "role": "AM",
+          "verdict": "cleaned",
+          "expect": false
+        },
+        {
+          "action": "check",
+          "state": {
+            "AMPhase": "uncertain",
+            "uncertain": true,
+            "ownerRole": "AM"
+          }
+        }
+      ]
+    },
+    {
+      "id": "earlier discovery fault not cleared by cleanup signal",
+      "steps": [
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "AM",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "phase": "uncertain",
+            "reason": "CLEANUP_FAILED"
+          },
+          "expect": true
+        },
+        {
+          "action": "invalidate",
+          "role": "AM",
+          "reason": "NONE",
+          "expect": true
+        },
+        {
+          "action": "release",
+          "role": "AM",
+          "verdict": "cleaned",
+          "expect": false
+        },
+        {
+          "action": "check",
+          "state": {
+            "uncertain": true,
+            "AMPhase": "uncertain",
+            "ownerRole": "AM"
+          }
+        }
+      ]
+    },
+    {
+      "id": "wrong startup proof invalidates but never starts",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "RR",
+          "peer": "unknown",
+          "expect": false
+        },
+        {
+          "action": "check",
+          "state": {
+            "RRPhase": "stopping",
+            "everAttemptedStart": false,
+            "restartRequired": true
+          }
+        },
+        {
+          "action": "release",
+          "role": "RR",
+          "verdict": "never-created",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "id": "duplicate active registration rejected",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": false
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": false
+        },
+        {
+          "action": "start",
+          "role": "RR",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "RR",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "id": "owner cannot claim suppression or release without invalidation",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "RR",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "phase": "suppressed",
+            "intent": "yield"
+          },
+          "expect": false
+        },
+        {
+          "action": "release",
+          "role": "RR",
+          "verdict": "cleaned",
+          "expect": false
+        },
+        {
+          "action": "dispatch",
+          "role": "RR",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "id": "invalid suppression proof cannot authorize AM",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "phase": "suppressed",
+            "intent": "yield"
+          },
+          "verdict": "unknown",
+          "expect": false
+        },
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "suppressed",
+          "expect": false
+        }
+      ]
+    },
+    {
+      "id": "stale lease cannot mutate or release new activation",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "save",
+          "role": "RR",
+          "name": "old"
+        },
+        {
+          "action": "start",
+          "role": "RR",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "invalidate",
+          "role": "RR",
+          "reason": "NONE",
+          "expect": true
+        },
+        {
+          "action": "release",
+          "role": "RR",
+          "verdict": "cleaned",
+          "expect": true
+        },
+        {
+          "action": "retire",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "RR",
+          "expect": true,
+          "startup": false
+        },
+        {
+          "action": "running",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "RR",
+          "saved": "old",
+          "expect": false
+        },
+        {
+          "action": "invalidate",
+          "role": "RR",
+          "saved": "old",
+          "reason": "RESTART_REQUIRED",
+          "expect": false
+        },
+        {
+          "action": "release",
+          "role": "RR",
+          "saved": "old",
+          "expect": false
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "saved": "old",
+          "patch": {
+            "phase": "uncertain",
+            "reason": "CLEANUP_FAILED"
+          },
+          "expect": false
+        },
+        {
+          "action": "dispatch",
+          "role": "RR",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "id": "attempted start once per lease",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "RR",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "start",
+          "role": "RR",
+          "expect": false
+        },
+        {
+          "action": "running",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "RR",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "id": "second provider cannot claim occupied lease",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "inactive",
+          "expect": false
+        },
+        {
+          "action": "start",
+          "role": "RR",
+          "expect": false
+        },
+        {
+          "action": "release",
+          "role": "RR",
+          "verdict": "never-created",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "id": "hold with current owner invalidates dispatch",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "absent",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "RR",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "hold",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "RR",
+          "expect": false
+        },
+        {
+          "action": "release",
+          "role": "RR",
+          "verdict": "cleaned",
+          "expect": true
+        },
+        {
+          "action": "retire",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "absent",
+          "expect": false
+        }
+      ]
+    },
+    {
+      "id": "failed identity registration rejects without record",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "verdict": "unknown",
+          "expect": false
+        },
+        {
+          "action": "check",
+          "state": {
+            "RRPhase": null,
+            "ownerRole": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "boolean eligibility is not proof",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "boolean",
+          "expect": false
+        }
+      ]
+    },
+    {
+      "id": "unverified peer suppression cannot be reused after peer changes",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "phase": "suppressed",
+            "intent": "yield",
+            "reason": "PEER_PREFERRED"
+          },
+          "expect": true
+        },
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "suppressed",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "AM",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "retire",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "phase": "suppressed",
+            "intent": "yield",
+            "reason": "PEER_PREFERRED"
+          },
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "AM",
+          "expect": false
+        },
+        {
+          "action": "release",
+          "role": "AM",
+          "verdict": "cleaned",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "id": "no second start after coexistence even same role",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "legacy-blocked",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "RR",
+          "expect": true,
+          "startup": true
+        },
+        {
+          "action": "running",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "invalidate",
+          "role": "RR",
+          "reason": "NONE",
+          "expect": true
+        },
+        {
+          "action": "release",
+          "role": "RR",
+          "verdict": "cleaned",
+          "expect": true
+        },
+        {
+          "action": "retire",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "absent",
+          "expect": false
+        }
+      ]
+    },
+    {
+      "id": "R2 missing fingerprint for unregistered inactive peer blocks claim",
+      "steps": [
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "inactive",
+          "noFingerprint": true,
+          "expect": false
+        },
+        {
+          "action": "check",
+          "state": {
+            "ownerRole": null,
+            "everAttemptedStart": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "R2 missing fingerprint for legacy AM blocks claim",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "legacy-blocked",
+          "noFingerprint": true,
+          "expect": false
+        },
+        {
+          "action": "check",
+          "state": {
+            "ownerRole": null,
+            "everAttemptedStart": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "R2 inactive installation fingerprint changes before construction",
+      "steps": [
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "inactive",
+          "expect": true,
+          "fingerprint": "reviewed-A"
+        },
+        {
+          "action": "start",
+          "role": "AM",
+          "fingerprint": "reviewed-B",
+          "expect": false
+        },
+        {
+          "action": "check",
+          "state": {
+            "AMPhase": "stopping",
+            "restartRequired": true,
+            "everAttemptedStart": false
+          }
+        },
+        {
+          "action": "release",
+          "role": "AM",
+          "verdict": "never-created",
+          "expect": true
+        },
+        {
+          "action": "check",
+          "state": {
+            "ownerRole": null,
+            "restartRequired": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "R2 legacy AM fingerprint changes before dispatch",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "RR",
+          "peer": "legacy-blocked",
+          "expect": true,
+          "fingerprint": "reviewed-A"
+        },
+        {
+          "action": "start",
+          "role": "RR",
+          "startup": true,
+          "expect": true,
+          "fingerprint": "reviewed-A"
+        },
+        {
+          "action": "running",
+          "role": "RR",
+          "fingerprint": "reviewed-A",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "RR",
+          "fingerprint": "reviewed-A",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "RR",
+          "fingerprint": "reviewed-B",
+          "expect": false
+        },
+        {
+          "action": "check",
+          "state": {
+            "RRPhase": "stopping",
+            "restartRequired": true,
+            "dispatchValid": false
+          }
+        },
+        {
+          "action": "release",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "check",
+          "state": {
+            "ownerRole": null,
+            "restartRequired": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "R2 registered stopped peer cannot be reported absent",
+      "steps": [
+        {
+          "action": "register",
+          "role": "RR",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "RR",
+          "patch": {
+            "phase": "stopped"
+          },
+          "expect": true
+        },
+        {
+          "action": "register",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "update",
+          "role": "AM",
+          "patch": {
+            "intent": "claim"
+          },
+          "expect": true
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "absent",
+          "expect": false
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "inactive",
+          "wrongToken": true,
+          "expect": false
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "inactive",
+          "wrongBuild": true,
+          "expect": false
+        },
+        {
+          "action": "claim",
+          "role": "AM",
+          "peer": "inactive",
+          "expect": true
+        },
+        {
+          "action": "start",
+          "role": "AM",
+          "startup": true,
+          "expect": true
+        },
+        {
+          "action": "running",
+          "role": "AM",
+          "expect": true
+        },
+        {
+          "action": "dispatch",
+          "role": "AM",
+          "expect": true
+        }
+      ]
+    }
+  ]
+}

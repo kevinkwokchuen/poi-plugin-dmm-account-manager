@@ -16,7 +16,7 @@ Original authorship and applicable licensing terms are retained.
 
 - **Maintainer:** JKessvinJ
 - **Project:** [poi-plugin-dmm-region-redirect](https://github.com/kevinkwokchuen/poi-plugin-dmm-region-redirect)
-- **Bundled version:** v1.1.1
+- **Bundled recovery libraries:** v1.2.0 (based on v1.1.1 with a targeted recovery correction)
 - **License:** MIT
 
 DMM Account Manager incorporates the Region Redirect library with an integration layer for plugin lifecycle management and compatibility.
